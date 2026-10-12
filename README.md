@@ -1,74 +1,74 @@
-# Jawab - AI Snippet Answer
+# Jawab — AI Snippet Answer
 
-Extension Chrome (Manifest V3) yang menjawab teks yang kamu seleksi di halaman web mana pun. Seleksi teks, klik tombol melayang, jawaban AI muncul di popup kecil tepat di posisi seleksi. Tanpa chat, tanpa sidebar, tanpa tab baru.
+Chrome Extension (Manifest V3, vanilla JS/HTML/CSS, tanpa build step) untuk:
 
-Terinspirasi QuestionAI, tapi dengan satu perbedaan penting: **tidak memakai trik sesi login**. Semua request memakai API resmi (API key milikmu) atau endpoint custom milikmu sendiri.
+1. **Seleksi teks/kode** di halaman web mana pun → popup kecil → **Simpan / Salin / Tanya AI**.
+2. **Potret area** (tombol gunting draggable, klik ikon toolbar, atau `Alt+Shift+S`) → preview crop → **Simpan / Unduh / Proses AI** (Jelaskan, Ringkas, Terjemahkan, Ekstrak Teks, Jawab Soal, pertanyaan custom).
+3. **Library lokal** (`library.html`, shortcut `Alt+Shift+L`): daftar snippet teks/kode/gambar, search, filter, favorit, edit, hapus, salin, unduh, jalankan AI pada snippet tersimpan, export/import JSON.
 
-## Fitur
+Tidak ada chat, tidak ada sidebar permanen, tidak ada akun, tidak ada telemetry. Setiap request AI independen.
 
-- Seleksi teks di halaman mana pun, tombol "?" melayang muncul di dekat kursor
-- Popup jawaban di posisi seleksi: ada kolom pertanyaan opsional + chip cepat (Jelaskan / Ringkas / Jawab soal)
-- Jawaban streaming, token demi token, dirender sebagai markdown
-- 4 provider: Anthropic, OpenAI, Google Gemini, dan Custom (endpoint OpenAI-compatible, misalnya 9Router)
-- System prompt bisa diubah dari halaman pengaturan
-- API key tersimpan lokal di browser (chrome.storage.local), tidak dikirim ke mana pun selain provider yang kamu pilih
-- UI popup dirender dalam Shadow DOM, jadi tidak bentrok dengan CSS halaman web
+## Instalasi
 
-## Cara install (developer mode)
+1. Download `jawab.zip` dari rilis (atau folder `jawab/` ini).
+2. Buka `chrome://extensions` (atau `brave://extensions`), aktifkan **Developer mode**.
+3. Klik **Load unpacked**, pilih folder hasil ekstrak (yang langsung berisi `manifest.json`).
+4. Buka halaman **Extension options**, pilih provider dan isi kredensial → **Simpan**.
+5. Refresh tab yang sudah terbuka sebelum extension dipasang (content script tidak masuk ke tab lama).
 
-1. Buka `chrome://extensions`
-2. Nyalakan **Developer mode** (pojok kanan atas)
-3. Klik **Load unpacked**, pilih folder proyek ini
-4. Ikon "?" muncul di toolbar
+Catatan ikon: `manifest.json` mereferensikan `icons/*.png`. File PNG tidak ikut ter-push via GitHub API pada repo ini; ikon tersedia di dalam ZIP rilis.
 
 ## Cara pakai
 
-1. Klik kanan ikon extension, pilih **Options** (atau buka dari halaman `chrome://extensions`)
-2. Pilih provider dan isi API key (atau isi URL endpoint custom + model)
-3. Klik **Simpan**
-4. Buka halaman web apa pun, seleksi teks, klik tombol "?" yang melayang
-5. Tulis pertanyaan (opsional) atau langsung kirim. Jawaban mengalir di popup.
-
-### Mode potret area (screenshot)
-1. Klik tombol **gunting** yang selalu melayang di halaman (bisa digeser ke mana saja, posisinya diingat)
-2. Drag untuk memilih area soal/teks yang tidak bisa diseleksi
-3. Area difoto dan dikirim ke model AI yang mendukung gambar (vision), jawaban mengalir di popup beserta thumbnail area yang dipotret
-
-Mode potret area butuh provider/model yang mendukung gambar: Gemini, OpenAI (mis. gpt-4o-mini), Anthropic, atau endpoint custom dengan model vision.
+- **Teks/kode**: seleksi teks (mouse atau keyboard) → tombol `?` muncul → popup menampilkan preview + tombol **Simpan**, **Salin**, dan **Tanya AI** (tidak ada request otomatis). Toggle **Teks/Kode** + bahasa bila perlu.
+- **Screenshot**: klik tombol gunting ✂ (bisa digeser; posisi tersimpan), atau klik ikon Jawab di toolbar, atau tekan `Alt+Shift+S`. Seret area → preview crop → pilih **Simpan** (ke Library), **Unduh** (JPG), atau preset AI. **ESC** membatalkan.
+- **Library**: buka lewat `Alt+Shift+L` atau link di halaman Pengaturan. Semua operasi (simpan, cari, edit, salin, unduh) bekerja **offline** tanpa API key. Hanya tombol **AI** yang memakai provider.
 
 ## Provider
 
-| Provider | Auth | Keterangan |
-|---|---|---|
-| Custom | URL + key milikmu | Endpoint OpenAI-compatible apa pun. Default terisi URL 9Router contoh, ganti dengan milikmu |
-| Google Gemini | API key | Key gratis tersedia di Google AI Studio (ada free tier) |
-| OpenAI | API key | Dari platform.openai.com, bayar per pemakaian |
-| Anthropic | API key | Dari console.anthropic.com, bayar per pemakaian |
+Empat provider: **Custom** (endpoint OpenAI-compatible milikmu, mis. 9Router), **OpenAI**, **Anthropic**, **Gemini**. Yang dipakai adalah API key resmi atau endpoint milikmu sendiri.
 
-Catatan jujur soal "login dengan akun ChatGPT/Claude/Gemini": tidak ada OAuth resmi yang memberi extension pihak ketiga akses ke kuota langganan akun tersebut. Extension yang mengklaim begitu umumnya menumpang cookie sesi login dan menembak API internal yang tidak didokumentasi. Itu melanggar ToS provider, rawan banned, dan sering rusak saat API internal berubah. Extension ini sengaja tidak menempuh jalur itu.
+Catatan jujur:
 
-## Struktur proyek
+- Tidak ada "login dengan akun ChatGPT/Claude/Gemini" untuk extension pihak ketiga. Extension yang mengklaim itu memakai API internal tidak resmi (melanggar ToS, akun bisa kena suspend).
+- **Gemini tidak streaming**: jawabannya datang sekaligus sebagai respons penuh. OpenAI/Anthropic/Custom streaming.
+- **Mode screenshot butuh model vision.** Tes koneksi (teks) yang berhasil bukan bukti model bisa membaca gambar — pakai **Tes vision** di halaman Pengaturan.
+- Model default (bisa diedit): OpenAI `gpt-4o-mini`, Anthropic `claude-sonnet-5`, Gemini `gemini-2.5-flash` (diverifikasi 2026-10-12; preset lama `claude-3-5-sonnet-20241022` dan `gemini-2.0-flash` sudah pensiun di API resmi).
+- Tes koneksi memakai API sungguhan (bisa kena biaya/kuota).
+
+## Permission — kenapa butuh ini
+
+| Permission | Untuk apa |
+|---|---|
+| `storage` | Pengaturan provider + posisi tombol (kecil). Dibatasi ke `TRUSTED_CONTEXTS`: content script tidak bisa baca/tulis langsung. |
+| `activeTab` | Screenshot tab aktif + injeksi darurat content script saat diklik dari toolbar. |
+| `scripting` | Injeksi content script bila tab dibuka sebelum extension dipasang (saat ikon diklik). |
+| `downloads` | Mengunduh crop gambar / backup JSON. |
+| Host `api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com` | Request API resmi masing-masing provider. |
+| Optional host `<all_urls>` (diminta hanya saat Simpan/Tes custom) | Menjangkau endpoint custom milikmu. |
+
+Tidak ada host permission `<all_urls>` permanen. Tombol gunting di halaman bukan pemberi grant `activeTab`; bila izin screenshot belum ada, extension menampilkan instruksi klik ikon toolbar / shortcut, bukan loading selamanya.
+
+## Batasan
+
+- Tidak jalan di halaman sistem (`chrome://`, `brave://`, Chrome Web Store), halaman `file://`, dan PDF viewer bawaan — pembatasan Chrome, tidak di-bypass.
+- Screenshot memakai koordinat CSS px yang dikonversi dari ukuran bitmap aktual (bukan asumsi DPR), divalidasi sebelum/sesudah capture. Bila tab, scroll, zoom, atau ukuran viewport berubah saat memotret, capture dibatalkan dengan pesan jelas.
+- API key disimpan di `chrome.storage.local` — **bukan encrypted vault**. Siapa pun yang memegang browser bisa membacanya.
+- Snippet dan gambar tersimpan di IndexedDB origin extension (bukan origin website). Tidak ada cloud sync.
+
+## Struktur
 
 ```
-manifest.json     - Manifest V3: izin, content script, service worker, halaman opsi
-background.js     - Service worker: menerima request, memanggil provider (streaming), mengembalikan token
-content.js        - Content script: deteksi seleksi, tombol melayang, popup jawaban (Shadow DOM)
-options.html      - Halaman pengaturan
-options.js        - Logika simpan pengaturan + permintaan izin host untuk endpoint custom
+manifest.json      Manifest V3
+background.js      Service worker: provider, streaming SSE, capture/crop, pesan, validasi
+content.js         Seleksi, tombol gunting, overlay capture, popup (Shadow DOM)
+options.html/js    Pengaturan provider + tes koneksi/vision
+library.html/js    Library snippet lokal + export/import
+storage.js         Lapisan IndexedDB (dipakai background & library)
+defaults.js        Default nonrahasia bersama
+tests/             Regression test Node (mock, tanpa API asli)
 ```
 
-Ikon extension (wajah robot joko, `icons/`) tidak di-push ke repo karena GitHub API via MCP tidak mendukung file binary.
-File ikon tersedia di zip rilis / generate lokal dengan:
-`python3 -c` memakai PIL dari `workspace/avatars/avatar-*.webp` (crop wajah + background indigo).
+## Lisensi
 
-## Privasi
-
-- Teks yang kamu seleksi hanya dikirim ke provider AI yang kamu pilih, bersama pertanyaanmu
-- API key tidak pernah di-hardcode dan tidak dikirim ke server lain
-- Tidak ada analytics, tidak ada telemetri
-
-## Pengembangan
-
-Butuh Node.js hanya untuk cek sintaks (`node --check`). Tidak ada build step, tidak ada dependency. Edit file, lalu klik tombol refresh di `chrome://extensions`.
-
-Rencana berikutnya: shortcut keyboard, batas panjang seleksi, mode prompt preset tambahan.
+Pribadi / internal. Lihat repo untuk detail.

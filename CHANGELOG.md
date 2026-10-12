@@ -1,0 +1,56 @@
+# CHANGELOG Jawab
+
+## v0.3.0 — 2026-10-12
+
+Refactor besar berdasarkan audit independen (lihat `CATATAN_AUDIT_JAWAB.md` di arsip percakapan).
+
+### Pipeline screenshot & state (A1–A4)
+- State draft eksplisit: `hidePanel()` tidak pernah menghapus draft; `closePanel()`/`discardDraft()` terpisah. Mode image tanpa gambar valid menampilkan error, tidak fallback diam-diam ke teks.
+- Capture dipisah dari request AI: potret sekali → preview crop → Simpan/Unduh/Proses. Retry, pertanyaan lanjutan, dan reuse memakai snapshot yang sama. Hanya "Potret Lagi" yang memotret ulang.
+- UI Jawab disembunyikan sebelum capture dan disinkronkan dengan double `requestAnimationFrame` (bukan sleep acak).
+- Hanya crop yang disimpan/dikirim; screenshot viewport penuh dibuang.
+- Konversi koordinat dari ukuran bitmap aktual vs viewport tercatat (bukan asumsi DPR). Validasi tab/window sebelum dan sesudah capture; batal bila tab, scroll, zoom, atau viewport berubah.
+- Capture via ikon toolbar (`action.onClicked`) dan `chrome.commands` (`Alt+Shift+S` potret, `Alt+Shift+L` library). Tidak menambah host permission `<all_urls>`.
+- Whitespace dipertahankan: `trim()` hanya untuk validasi kosong. Spasi/tab/newline utuh di preview, storage, clipboard, payload AI.
+- ESC saat drag: seluruh listener dilepas (idempotent), sesi ditandai batal, mouseup setelahnya tidak membuka popup/request.
+
+### Lifecycle request (A5)
+- Request ID + AbortController per request. Timeout koneksi (30 dtk), idle stream (30 dtk), dan total (3 mnt).
+- Tombol Stop; tutup popup / port disconnect membatalkan request; respons basi (requestId lama) diabaikan.
+- Parser SSE robust: chunk terpotong, CRLF, UTF-8 multibyte, event boundaries, komentar, `[DONE]`/`message_stop`, error event Anthropic dipropagasi (tidak lagi diabaikan).
+- Stream yang berakhir tanpa terminator ditandai incomplete (bukan sukses palsu); jawaban parsial tetap bisa disalin/disimpan sebagai parsial.
+- Gemini tetap non-streaming dan dinyatakan jujur di UI dan README.
+
+### Settings & provider (A6)
+- Default disatukan di `defaults.js` (background + options konsisten).
+- Model default diperbarui ke ID resmi yang masih berlaku: `gpt-4o-mini`, `claude-sonnet-5`, `gemini-2.5-flash` (preset lama sudah pensiun).
+- Default URL custom dikosongkan untuk distribusi baru; konfigurasi custom pengguna yang sudah tersimpan dipertahankan.
+- Alur Simpan/Tes: validasi → peringatan HTTP eksplisit (dengan persetujuan) → izin origin via user gesture → simpan/panggil. Error permission tidak ditelan; tidak ada sukses palsu.
+- Tidak mengirim header `Authorization` kosong bila custom endpoint tidak memakai key.
+- Tes koneksi (teks) dipisah dari Tes vision (gambar). Target provider/model ditampilkan; ada peringatan pemakaian API sungguhan.
+
+### Library & reuse (B)
+- `library.html`: daftar snippet teks/kode/gambar + thumbnail, search judul/isi/tag, filter jenis & favorit, edit judul/tag/bahasa/isi, hapus dengan konfirmasi, favorit, salin persis, unduh gambar, buka sumber http(s) tervalidasi, jalankan AI pada snippet tersimpan, simpan hasil AI terkait snippet.
+- Storage IndexedDB di origin extension (record + blob), skema v1 dengan `schemaVersion`, migrasi non-destruktif, cleanup blob yatim, cleanup draft (TTL 7 hari).
+- Export/import JSON bervalidasi: gambar disertakan sebagai dataUrl hanya saat export; konflik ID di-remap (tidak menimpa diam-diam); tidak ada key/settings di export; tidak mengeksekusi konten import.
+- Aksi teks: Simpan, Salin, Tanya AI (tidak ada request otomatis). Aksi screenshot: Simpan, Unduh, Jelaskan, Ringkas, Terjemahkan, Ekstrak Teks, Jawab Soal, pertanyaan custom. Ekstrak Teks memakai model vision dan menandai bagian tak terbaca, bukan mengarang.
+- Semua operasi library bekerja offline tanpa API key. Tidak ada tombol placeholder.
+
+### Keamanan (C)
+- `chrome.storage.local` dibatasi ke `TRUSTED_CONTEXTS`; posisi tombol diakses content script via pesan allowlist (bukan seluruh settings).
+- Validasi sender, nama port, tipe pesan, requestId, koordinat, dan ID snippet/blob. Pesan tak dikenal ditolak; tidak ada arbitrary-fetch proxy.
+- Renderer markdown tetap escape HTML; dukungan fenced code tanpa melemahkan sanitasi. Tidak ada eval, inline handler, atau CDN.
+- Key lokal dinyatakan jujur bukan encrypted vault; ada cara hapus key (kosongkan + Simpan).
+
+### Tes
+- 45 regression test Node (mock provider, tanpa API asli): SSE, timeout, abort, crop, whitespace, validasi import, alur port, capture pipeline, allowlist prefs. Lihat `TESTING.md`.
+
+## v0.2.1 — 2026-10-12
+- Timeout 60 dtk semua request + 20 dtk screenshot (tidak loading selamanya).
+- Pesan error respons kosong; tombol Salin jawaban & Potret lagi; prompt jawaban terstruktur.
+
+## v0.2.0 — 2026-10-12
+- Mode screenshot: tombol gunting draggable, drag area, crop di service worker, kirim ke model vision, thumbnail di popup.
+
+## v0.1.1 — 2026-10-12
+- Desain ulang halaman pengaturan (provider cards, dark mode, tes koneksi), ikon robot ungu.
