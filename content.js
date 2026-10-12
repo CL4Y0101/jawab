@@ -34,12 +34,12 @@
     .jbtn{position:fixed;z-index:2147483647;width:34px;height:34px;border-radius:50%;
       border:none;background:#4f46e5;color:#fff;font-size:17px;font-weight:700;cursor:pointer;
       box-shadow:0 2px 10px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;
-      font-family:system-ui,sans-serif;}
+      font-family:system-ui,sans-serif;pointer-events:auto;}
     .jbtn:hover{background:#4338ca;}
     .jcut{width:44px;height:44px;font-size:20px;}
     .jpanel{position:fixed;z-index:2147483647;width:340px;max-width:calc(100vw - 24px);
       background:#fff;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.28);
-      font-family:system-ui,sans-serif;font-size:13px;color:#111;overflow:hidden;}
+      font-family:system-ui,sans-serif;font-size:13px;color:#111;overflow:hidden;pointer-events:auto;}
     .jhead{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#4f46e5;color:#fff;
       font-weight:700;font-size:13px;}
     .jhead .jx{margin-left:auto;background:none;border:none;color:#fff;font-size:16px;cursor:pointer;
@@ -71,24 +71,25 @@
     .jload{color:#6b7280;font-size:12px;margin-bottom:8px;}
     .jnote{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;
       padding:8px 10px;font-size:12px;margin-bottom:8px;}
-    .jcap{position:fixed;inset:0;z-index:2147483646;cursor:crosshair;background:rgba(0,0,0,.08);}
+    .jcap{position:fixed;inset:0;z-index:2147483646;cursor:crosshair;background:rgba(0,0,0,.08);pointer-events:auto;}
     .jcap-rect{position:fixed;border:2px solid #818cf8;background:rgba(79,70,229,.12);z-index:2147483646;}
     .jcap-hint{position:fixed;z-index:2147483646;background:#111;color:#fff;font-size:12px;
       padding:6px 10px;border-radius:8px;pointer-events:none;font-family:system-ui,sans-serif;}
     .jtoast{position:fixed;z-index:2147483647;bottom:24px;left:50%;transform:translateX(-50%);
       background:#111;color:#fff;font-size:13px;padding:10px 16px;border-radius:10px;
-      box-shadow:0 4px 16px rgba(0,0,0,.3);font-family:system-ui,sans-serif;max-width:80vw;}
+      box-shadow:0 4px 16px rgba(0,0,0,.3);font-family:system-ui,sans-serif;max-width:80vw;pointer-events:auto;}
   `;
 
   function ensureHost() {
     if (host) return;
     host = document.createElement('div');
     host.id = 'jawab-host';
+    host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;';
+    document.documentElement.appendChild(host);
+    shadow = host.attachShadow({ mode: 'open' });
     const st = document.createElement('style');
     st.textContent = CSS;
-    host.appendChild(st);
-    shadow = host.attachShadow({ mode: 'open' });
-    document.documentElement.appendChild(host);
+    shadow.appendChild(st); /* style HARUS di dalam shadow root agar berlaku */
   }
 
   function el(tag, cls, html) {

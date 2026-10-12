@@ -1,5 +1,9 @@
 # CHANGELOG Jawab
 
+## v0.3.1 — 2026-10-12
+
+Hotfix regresi v0.3.0: `<style>` tidak sengaja di-append ke host (light DOM) sehingga tidak men-style isi shadow root — tombol gunting dan `?` tidak terlihat. Sekarang style kembali di dalam shadow root, host `position:fixed;pointer-events:none`, dan elemen interaktif (`.jbtn`, `.jpanel`, `.jcap`, `.jtoast`) memakai `pointer-events:auto`.
+
 ## v0.3.0 — 2026-10-12
 
 Refactor besar berdasarkan audit independen (lihat `CATATAN_AUDIT_JAWAB.md` di arsip percakapan).
