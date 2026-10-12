@@ -10,11 +10,42 @@ Tidak ada chat, tidak ada sidebar permanen, tidak ada akun, tidak ada telemetry.
 
 ## Instalasi
 
-1. Download `jawab.zip` dari rilis (atau folder `jawab/` ini).
-2. Buka `chrome://extensions` (atau `brave://extensions`), aktifkan **Developer mode**.
-3. Klik **Load unpacked**, pilih folder hasil ekstrak (yang langsung berisi `manifest.json`).
-4. Buka halaman **Extension options**, pilih provider dan isi kredensial → **Simpan**.
-5. Refresh tab yang sudah terbuka sebelum extension dipasang (content script tidak masuk ke tab lama).
+Langkah umum di semua OS: ekstrak ZIP ke **folder permanen** (jangan dihapus/dipindah setelahnya, extension membacanya dari situ), buka `chrome://extensions` (atau `brave://extensions`), aktifkan **Developer mode**, klik **Load unpacked**, pilih folder yang langsung berisi `manifest.json`. Setelah itu pin ikon Jawab ke toolbar (ikon puzzle → pin), buka **Extension options** untuk isi provider/API key, lalu **refresh tab** yang sudah terbuka sebelum extension dipasang (content script tidak masuk ke tab lama).
+
+### Windows
+
+1. Download `jawab.zip`. Klik kanan → **Extract All...**, atau via PowerShell:
+   `Expand-Archive $env:USERPROFILE\Downloads\jawab.zip -DestinationPath $env:USERPROFILE\Apps\jawab`
+2. Pastikan folder hasil ekstrak ada di lokasi permanen, mis. `%USERPROFILE%\Apps\jawab` (hindari folder Downloads bila sering dibersihkan, dan hindari folder yang tersinkron OneDrive bila bermasalah).
+3. Lanjut ke langkah umum di atas.
+
+### macOS
+
+1. Download `jawab.zip`, klik dua kali untuk mengekstrak, atau via Terminal:
+   `unzip ~/Downloads/jawab.zip -d ~/Apps/jawab && mkdir -p ~/Apps`
+   (buat folder `~/Apps` dulu bila belum ada, lalu pindahkan hasil ekstrak ke sana sebagai lokasi permanen).
+2. Catatan keyboard Mac: tombol **Alt** pada shortcut = **Option** (jadi `Alt+Shift+S` = `Option+Shift+S`).
+3. Lanjut ke langkah umum di atas.
+
+### Linux
+
+1. Ekstrak via terminal:
+   `unzip ~/Downloads/jawab.zip -d ~/apps/jawab`
+   (atau klik kanan → Extract Here di file manager, lalu pindahkan ke `~/apps/jawab`).
+2. Lanjut ke langkah umum di atas.
+
+### Update ke versi baru
+
+1. Ekstrak ZIP versi baru dan **timpa** folder lama (atau ekstrak ke folder baru).
+2. Di `chrome://extensions`, klik tombol **↻** (reload) pada kartu Jawab.
+3. Refresh tab yang sedang terbuka (F5).
+
+### Troubleshooting
+
+- **Tombol gunting tidak muncul / `?` tidak muncul**: pastikan kartu Jawab menunjukkan versi terbaru, klik ↻, lalu F5 tab-nya. Cek juga tidak salah pilih folder (harus folder yang langsung berisi `manifest.json`, bukan folder pembungkusnya).
+- **"Izin screenshot belum aktif" saat klik gunting tapi bisa via toolbar**: buka `brave://extensions` (atau `chrome://extensions`) → **Details** pada kartu Jawab → **Site access** → pilih **On all sites**. Klik ikon toolbar memberi izin sementara ke tab aktif, sehingga cara itu selalu bisa.
+- **"Gambar tidak ditemukan" setelah potret**: pastikan memakai v0.3.2+.
+- Tidak jalan di halaman sistem (`chrome://`, `brave://`, Chrome Web Store), halaman `file://`, dan PDF viewer bawaan: pembatasan Chrome, tidak di-bypass.
 
 Catatan ikon: `manifest.json` mereferensikan `icons/*.png`. File PNG tidak ikut ter-push via GitHub API pada repo ini; ikon tersedia di dalam ZIP rilis.
 
