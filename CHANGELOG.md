@@ -1,5 +1,10 @@
 # CHANGELOG Jawab
 
+## v0.3.3 — 2026-10-12
+
+- Dark mode di semua UI: panel popup content script, halaman Pengaturan, dan Library kini selalu gelap (sebelumnya panel popup terang, options/library mengikuti sistem).
+- Pesan error izin screenshot lebih jelas: mengarahkan ke brave://extensions > Details > Site access > "On all sites" (penyebab umum tombol gunting gagal tapi toolbar bisa).
+
 ## v0.3.2 — 2026-10-12
 
 Perbaiki bug "Gambar tidak ditemukan" saat proses AI setelah potret: `handleCapture` menyimpan blob dengan ID terpisah dari snippet, tapi content script memakai snippet id sebagai `imageId` untuk request AI sehingga `getBlob` selalu gagal. Sekarang response `capture-region` menyertakan `blobId`, dan draft content script menyimpan keduanya (`snippetId` untuk Simpan/Unduh, `imageId`/blobId untuk request AI). Regression test: handoff blobId + ask langsung image (51 test lulus).

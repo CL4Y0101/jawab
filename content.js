@@ -29,47 +29,48 @@
 
   const MIN_SEL = 3;
 
-  /* ============ css ============ */
+  /* ============ css (dark mode) ============ */
   const CSS = `
     .jbtn{position:fixed;z-index:2147483647;width:34px;height:34px;border-radius:50%;
       border:none;background:#4f46e5;color:#fff;font-size:17px;font-weight:700;cursor:pointer;
-      box-shadow:0 2px 10px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;
+      box-shadow:0 2px 10px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;
       font-family:system-ui,sans-serif;pointer-events:auto;}
     .jbtn:hover{background:#4338ca;}
     .jcut{width:44px;height:44px;font-size:20px;}
     .jpanel{position:fixed;z-index:2147483647;width:340px;max-width:calc(100vw - 24px);
-      background:#fff;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.28);
-      font-family:system-ui,sans-serif;font-size:13px;color:#111;overflow:hidden;pointer-events:auto;}
+      background:#1b1b26;border:1px solid #2c2c3a;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.5);
+      font-family:system-ui,sans-serif;font-size:13px;color:#eceaf4;overflow:hidden;pointer-events:auto;}
     .jhead{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#4f46e5;color:#fff;
       font-weight:700;font-size:13px;}
     .jhead .jx{margin-left:auto;background:none;border:none;color:#fff;font-size:16px;cursor:pointer;
       padding:2px 6px;border-radius:6px;}
     .jhead .jx:hover{background:rgba(255,255,255,.2);}
     .jbody{padding:10px 12px;max-height:60vh;overflow-y:auto;}
-    .jprev{background:#f4f4f5;border-radius:8px;padding:8px 10px;margin:0 0 8px;max-height:140px;
-      overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12px;}
-    .jthumb{width:100%;border-radius:8px;margin-bottom:8px;display:block;background:#f4f4f5;}
+    .jprev{background:#262633;border-radius:8px;padding:8px 10px;margin:0 0 8px;max-height:140px;
+      overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12px;color:#eceaf4;}
+    .jthumb{width:100%;border-radius:8px;margin-bottom:8px;display:block;background:#262633;}
     .jrow{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;}
-    .jbtn2{border:1px solid #c7d2fe;background:#eef2ff;color:#4338ca;border-radius:18px;
+    .jbtn2{border:1px solid #4f46e5;background:#232347;color:#a5b4fc;border-radius:18px;
       padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;}
-    .jbtn2:hover{background:#e0e7ff;}
+    .jbtn2:hover{background:#2b2b52;}
     .jbtn2.on{background:#4f46e5;color:#fff;border-color:#4f46e5;}
     .jbtn2:disabled{opacity:.5;cursor:default;}
-    .jinput{width:100%;box-sizing:border-box;border:1px solid #d4d4d8;border-radius:8px;
-      padding:7px 9px;font-size:12px;margin-bottom:8px;font-family:inherit;}
-    .jsec{font-size:11px;font-weight:700;color:#71717a;text-transform:uppercase;
+    .jinput{width:100%;box-sizing:border-box;border:1px solid #3a3a4d;border-radius:8px;
+      padding:7px 9px;font-size:12px;margin-bottom:8px;font-family:inherit;
+      background:#111118;color:#eceaf4;}
+    .jsec{font-size:11px;font-weight:700;color:#9aa0b4;text-transform:uppercase;
       letter-spacing:.04em;margin:10px 0 6px;}
-    .jans{background:#fafafa;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.55;
-      max-height:260px;overflow-y:auto;word-break:break-word;margin-bottom:8px;}
+    .jans{background:#14141c;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.55;
+      max-height:260px;overflow-y:auto;word-break:break-word;margin-bottom:8px;color:#eceaf4;}
     .jans:empty{display:none;}
     .jans p{margin:6px 0;}
-    .jans pre{background:#1e1e2e;color:#e8e8f0;padding:8px;border-radius:6px;overflow:auto;font-size:12px;}
-    .jans code{background:#eee;border-radius:4px;padding:1px 5px;font-size:12px;}
+    .jans pre{background:#0e0e14;color:#e8e8f0;padding:8px;border-radius:6px;overflow:auto;font-size:12px;}
+    .jans code{background:#2c2c3a;color:#e8e8f0;border-radius:4px;padding:1px 5px;font-size:12px;}
     .jans pre code{background:none;padding:0;}
-    .jerr{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:8px;
+    .jerr{background:#2a1414;color:#f87171;border:1px solid #7f1d1d;border-radius:8px;
       padding:8px 10px;font-size:12px;margin-bottom:8px;}
-    .jload{color:#6b7280;font-size:12px;margin-bottom:8px;}
-    .jnote{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;
+    .jload{color:#9aa0b4;font-size:12px;margin-bottom:8px;}
+    .jnote{background:#2a2111;border:1px solid #92600a;color:#fcd34d;border-radius:8px;
       padding:8px 10px;font-size:12px;margin-bottom:8px;}
     .jcap{position:fixed;inset:0;z-index:2147483646;cursor:crosshair;background:rgba(0,0,0,.08);pointer-events:auto;}
     .jcap-rect{position:fixed;border:2px solid #818cf8;background:rgba(79,70,229,.12);z-index:2147483646;}

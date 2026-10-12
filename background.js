@@ -486,7 +486,7 @@ async function captureCropBlob(windowId, rectCss, metrics) {
   } catch (e) {
     const m = String((e && e.message) || e);
     if (/permission/i.test(m)) {
-      throw new Error('Izin screenshot belum aktif. Klik ikon Jawab di toolbar atau tekan Alt+Shift+S, lalu coba lagi.');
+      throw new Error('Izin screenshot ditahan browser. Buka brave://extensions > Jawab > Details > Site access, pilih "On all sites", lalu coba lagi. (Alternatif: klik ikon Jawab di toolbar / Alt+Shift+S dulu.)');
     }
     throw new Error('Gagal memotret layar: ' + m.slice(0, 160));
   }
