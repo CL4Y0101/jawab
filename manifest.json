@@ -1,0 +1,38 @@
+{
+  "action": {
+    "default_title": "Jawab - AI Snippet Answer"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "js": [
+        "content.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "description": "Seleksi teks di halaman web mana pun, dapatkan jawaban AI langsung di popup kecil. Tanpa chat, tanpa sidebar.",
+  "host_permissions": [
+    "https://api.anthropic.com/*",
+    "https://api.openai.com/*",
+    "https://generativelanguage.googleapis.com/*"
+  ],
+  "manifest_version": 3,
+  "name": "Jawab - AI Snippet Answer",
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "options_page": "options.html",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "version": "0.1.0"
+}
