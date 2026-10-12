@@ -29,6 +29,13 @@ Terinspirasi QuestionAI, tapi dengan satu perbedaan penting: **tidak memakai tri
 4. Buka halaman web apa pun, seleksi teks, klik tombol "?" yang melayang
 5. Tulis pertanyaan (opsional) atau langsung kirim. Jawaban mengalir di popup.
 
+### Mode potret area (screenshot)
+1. Klik tombol **gunting** yang selalu melayang di halaman (bisa digeser ke mana saja, posisinya diingat)
+2. Drag untuk memilih area soal/teks yang tidak bisa diseleksi
+3. Area difoto dan dikirim ke model AI yang mendukung gambar (vision), jawaban mengalir di popup beserta thumbnail area yang dipotret
+
+Mode potret area butuh provider/model yang mendukung gambar: Gemini, OpenAI (mis. gpt-4o-mini), Anthropic, atau endpoint custom dengan model vision.
+
 ## Provider
 
 | Provider | Auth | Keterangan |

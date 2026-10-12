@@ -1,6 +1,9 @@
-/* Jawab - background service worker.
-   Menerima {text, question} dari content script lewat port "jawab-stream",
-   memanggil provider yang aktif, dan mengalirkan token jawaban kembali. */
+/* Jawab - background service worker v0.2.0
+   Port "jawab-stream":
+   - {type:'ask', text, question}             -> jawab teks (streaming)
+   - {type:'ask-image', rect, dpr, question}  -> screenshot area -> vision (streaming)
+   Message {type:'test'} -> tes koneksi provider (sekali jalan)
+*/
 
 const DEFAULTS = {
   provider: 'custom',
@@ -29,9 +32,16 @@ function buildUserMessage(text, question) {
   return 'Teks yang diseleksi:\n"""\n' + text + '\n"""\n\nJelaskan atau jawab teks di atas dengan ringkas.';
 }
 
+function visionPrompt(question) {
+  const q = (question || '').trim();
+  let p = 'Gambar berikut berisi soal atau teks. Baca dengan teliti lalu jawab dengan ringkas, langsung ke inti, dalam Bahasa Indonesia.';
+  if (q) p += ' Pertanyaan tambahan: ' + q;
+  return p;
+}
+
 /* Client generik untuk API yang kompatibel OpenAI (OpenAI resmi + custom/9Router).
    Streaming via Server-Sent Events. */
-async function streamOpenAICompatible({ url, apiKey, model, system, userText, onToken }) {
+async function streamOpenAICompatible({ url, apiKey, model, messages, onToken }) {
   const endpoint = url.replace(/\/+$/, '') + '/chat/completions';
   const res = await fetch(endpoint, {
     method: 'POST',
@@ -39,14 +49,7 @@ async function streamOpenAICompatible({ url, apiKey, model, system, userText, on
       'Content-Type': 'application/json',
       'Authorization': 'Bearer ' + apiKey
     },
-    body: JSON.stringify({
-      model: model,
-      stream: true,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: userText }
-      ]
-    })
+    body: JSON.stringify({ model: model, stream: true, messages: messages })
   });
   if (!res.ok || !res.body) {
     throw new Error('HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
@@ -75,7 +78,7 @@ async function streamOpenAICompatible({ url, apiKey, model, system, userText, on
 
 /* Anthropic Messages API, streaming SSE.
    Header anthropic-dangerous-direct-browser-access wajib untuk request dari browser. */
-async function streamAnthropic({ apiKey, model, system, userText, onToken }) {
+async function streamAnthropic({ apiKey, model, system, messages, onToken }) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -84,13 +87,7 @@ async function streamAnthropic({ apiKey, model, system, userText, onToken }) {
       'anthropic-version': '2023-06-01',
       'anthropic-dangerous-direct-browser-access': 'true'
     },
-    body: JSON.stringify({
-      model: model,
-      max_tokens: 1024,
-      system: system,
-      stream: true,
-      messages: [{ role: 'user', content: userText }]
-    })
+    body: JSON.stringify({ model: model, max_tokens: 1024, system: system, stream: true, messages: messages })
   });
   if (!res.ok || !res.body) {
     throw new Error('HTTP ' + res.status + ': ' + (await res.text()).slice(0, 200));
@@ -119,7 +116,7 @@ async function streamAnthropic({ apiKey, model, system, userText, onToken }) {
 }
 
 /* Google Gemini, non-streaming (satu respons penuh). */
-async function askGemini({ apiKey, model, system, userText, onToken }) {
+async function askGemini({ apiKey, model, system, contents, onToken }) {
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/'
     + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
   const res = await fetch(url, {
@@ -127,7 +124,7 @@ async function askGemini({ apiKey, model, system, userText, onToken }) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       system_instruction: { parts: [{ text: system }] },
-      contents: [{ parts: [{ text: userText }] }]
+      contents: contents
     })
   });
   const json = await res.json().catch(() => ({}));
@@ -139,37 +136,134 @@ async function askGemini({ apiKey, model, system, userText, onToken }) {
   onToken(text);
 }
 
+/* Screenshot tab yang terlihat, lalu crop ke rect (dalam CSS px, dikali dpr).
+   Hasil: JPEG base64, sisi terpanjang max 1568px. */
+function bytesToB64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+
+async function captureRegion(windowId, rect, dpr) {
+  const dataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
+  const blob = await (await fetch(dataUrl)).blob();
+  const bmp = await createImageBitmap(blob);
+  const sx = Math.min(Math.max(0, Math.round(rect.x * dpr)), bmp.width - 1);
+  const sy = Math.min(Math.max(0, Math.round(rect.y * dpr)), bmp.height - 1);
+  const sw = Math.min(Math.round(rect.w * dpr), bmp.width - sx);
+  const sh = Math.min(Math.round(rect.h * dpr), bmp.height - sy);
+  if (sw < 4 || sh < 4) { bmp.close(); throw new Error('Area terlalu kecil.'); }
+  const MAX = 1568;
+  const scale = Math.min(1, MAX / Math.max(sw, sh));
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round(sw * scale)), Math.max(1, Math.round(sh * scale)));
+  canvas.getContext('2d').drawImage(bmp, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  bmp.close();
+  const out = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+  const b64 = bytesToB64(await out.arrayBuffer());
+  return { b64: b64, dataUrl: 'data:image/jpeg;base64,' + b64 };
+}
+
+async function runText(cfg, msg, onToken) {
+  const userText = buildUserMessage(msg.text, msg.question);
+  switch (cfg.provider) {
+    case 'anthropic':
+      if (!cfg.anthropicKey) throw new Error('API key Anthropic belum diisi di halaman Pengaturan extension.');
+      await streamAnthropic({ apiKey: cfg.anthropicKey, model: cfg.anthropicModel, system: cfg.systemPrompt, messages: [{ role: 'user', content: userText }], onToken });
+      break;
+    case 'openai':
+      if (!cfg.openaiKey) throw new Error('API key OpenAI belum diisi di halaman Pengaturan extension.');
+      await streamOpenAICompatible({ url: 'https://api.openai.com/v1', apiKey: cfg.openaiKey, model: cfg.openaiModel, messages: [{ role: 'system', content: cfg.systemPrompt }, { role: 'user', content: userText }], onToken });
+      break;
+    case 'gemini':
+      if (!cfg.geminiKey) throw new Error('API key Gemini belum diisi di halaman Pengaturan extension.');
+      await askGemini({ apiKey: cfg.geminiKey, model: cfg.geminiModel, system: cfg.systemPrompt, contents: [{ parts: [{ text: userText }] }], onToken });
+      break;
+    case 'custom':
+    default:
+      if (!cfg.customUrl) throw new Error('URL endpoint custom belum diisi di halaman Pengaturan extension.');
+      await streamOpenAICompatible({ url: cfg.customUrl, apiKey: cfg.customKey, model: cfg.customModel, messages: [{ role: 'system', content: cfg.systemPrompt }, { role: 'user', content: userText }], onToken });
+      break;
+  }
+}
+
+async function runImage(cfg, msg, tab, onToken, onThumb) {
+  const shot = await captureRegion(tab.windowId, msg.rect, msg.dpr || 1);
+  onThumb(shot.dataUrl);
+  const prompt = visionPrompt(msg.question);
+  const imgUrl = 'data:image/jpeg;base64,' + shot.b64;
+  switch (cfg.provider) {
+    case 'anthropic':
+      if (!cfg.anthropicKey) throw new Error('API key Anthropic belum diisi di halaman Pengaturan extension.');
+      await streamAnthropic({
+        apiKey: cfg.anthropicKey, model: cfg.anthropicModel,
+        system: cfg.systemPrompt + '\n' + prompt,
+        messages: [{ role: 'user', content: [
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: shot.b64 } },
+          { type: 'text', text: 'Jawab soal pada gambar di atas.' }
+        ] }],
+        onToken
+      });
+      break;
+    case 'openai':
+      if (!cfg.openaiKey) throw new Error('API key OpenAI belum diisi di halaman Pengaturan extension.');
+      await streamOpenAICompatible({
+        url: 'https://api.openai.com/v1', apiKey: cfg.openaiKey, model: cfg.openaiModel,
+        messages: [
+          { role: 'system', content: cfg.systemPrompt },
+          { role: 'user', content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: imgUrl } }
+          ] }
+        ],
+        onToken
+      });
+      break;
+    case 'gemini':
+      if (!cfg.geminiKey) throw new Error('API key Gemini belum diisi di halaman Pengaturan extension.');
+      await askGemini({
+        apiKey: cfg.geminiKey, model: cfg.geminiModel, system: cfg.systemPrompt,
+        contents: [{ parts: [ { text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: shot.b64 } } ] }],
+        onToken
+      });
+      break;
+    case 'custom':
+    default:
+      if (!cfg.customUrl) throw new Error('URL endpoint custom belum diisi di halaman Pengaturan extension.');
+      await streamOpenAICompatible({
+        url: cfg.customUrl, apiKey: cfg.customKey, model: cfg.customModel,
+        messages: [
+          { role: 'system', content: cfg.systemPrompt },
+          { role: 'user', content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: imgUrl } }
+          ] }
+        ],
+        onToken
+      });
+      break;
+  }
+}
+
 chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener(async (msg) => {
-    if (!msg || msg.type !== 'ask') return;
+    if (!msg) return;
+    const safePost = (o) => { try { port.postMessage(o); } catch (e) {} };
     try {
       const cfg = await getConfig();
-      const userText = buildUserMessage(msg.text, msg.question);
-      const onToken = (tok) => {
-        try { port.postMessage({ type: 'chunk', text: tok }); } catch (e) {}
-      };
-      switch (cfg.provider) {
-        case 'anthropic':
-          if (!cfg.anthropicKey) throw new Error('API key Anthropic belum diisi di halaman Pengaturan extension.');
-          await streamAnthropic({ apiKey: cfg.anthropicKey, model: cfg.anthropicModel, system: cfg.systemPrompt, userText, onToken });
-          break;
-        case 'openai':
-          if (!cfg.openaiKey) throw new Error('API key OpenAI belum diisi di halaman Pengaturan extension.');
-          await streamOpenAICompatible({ url: 'https://api.openai.com/v1', apiKey: cfg.openaiKey, model: cfg.openaiModel, system: cfg.systemPrompt, userText, onToken });
-          break;
-        case 'gemini':
-          if (!cfg.geminiKey) throw new Error('API key Gemini belum diisi di halaman Pengaturan extension.');
-          await askGemini({ apiKey: cfg.geminiKey, model: cfg.geminiModel, system: cfg.systemPrompt, userText, onToken });
-          break;
-        case 'custom':
-        default:
-          if (!cfg.customUrl) throw new Error('URL endpoint custom belum diisi di halaman Pengaturan extension.');
-          await streamOpenAICompatible({ url: cfg.customUrl, apiKey: cfg.customKey, model: cfg.customModel, system: cfg.systemPrompt, userText, onToken });
-          break;
+      const onToken = (tok) => safePost({ type: 'chunk', text: tok });
+      if (msg.type === 'ask-image') {
+        const tab = port.sender.tab;
+        if (!tab) throw new Error('Tab tidak dikenali.');
+        await runImage(cfg, msg, tab, onToken, (dataUrl) => safePost({ type: 'thumb', dataUrl }));
+      } else {
+        await runText(cfg, msg, onToken);
       }
-      try { port.postMessage({ type: 'done' }); } catch (e) {}
+      safePost({ type: 'done' });
     } catch (err) {
-      try { port.postMessage({ type: 'error', message: err.message || String(err) }); } catch (e) {}
+      safePost({ type: 'error', message: err.message || String(err) });
     }
   });
 });
@@ -236,7 +330,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           text = await new Promise((resolve, reject) => {
             askGemini({
               apiKey: cfg.geminiKey, model: cfg.geminiModel,
-              system: '', userText: 'Balas hanya dengan kata: ok',
+              system: '', contents: [{ parts: [{ text: 'Balas hanya dengan kata: ok' }] }],
               onToken: (t) => resolve(t.trim().slice(0, 120))
             }).catch(reject);
           });
