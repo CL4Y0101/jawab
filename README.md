@@ -48,6 +48,7 @@ background.js     - Service worker: menerima request, memanggil provider (stream
 content.js        - Content script: deteksi seleksi, tombol melayang, popup jawaban (Shadow DOM)
 options.html      - Halaman pengaturan
 options.js        - Logika simpan pengaturan + permintaan izin host untuk endpoint custom
+icons/            - Ikon extension (wajah robot joko, 16/48/128)
 ```
 
 ## Privasi

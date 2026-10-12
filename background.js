@@ -140,7 +140,6 @@ async function askGemini({ apiKey, model, system, userText, onToken }) {
 }
 
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== 'jawab-stream') return;
   port.onMessage.addListener(async (msg) => {
     if (!msg || msg.type !== 'ask') return;
     try {
@@ -173,4 +172,85 @@ chrome.runtime.onConnect.addListener((port) => {
       try { port.postMessage({ type: 'error', message: err.message || String(err) }); } catch (e) {}
     }
   });
+});
+
+/* ---- Tes koneksi dari halaman Pengaturan (non-streaming, prompt kecil) ---- */
+
+async function probeOpenAICompatible({ url, apiKey, model }) {
+  const endpoint = url.replace(/\/+$/, '') + '/chat/completions';
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+    body: JSON.stringify({
+      model: model,
+      max_tokens: 16,
+      messages: [{ role: 'user', content: 'Balas hanya dengan kata: ok' }]
+    })
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error('HTTP ' + res.status + ': ' + JSON.stringify(json).slice(0, 200));
+  const text = json.choices?.[0]?.message?.content || '';
+  if (!text.trim()) throw new Error('Respons kosong.');
+  return text.trim().slice(0, 120);
+}
+
+async function probeAnthropic({ apiKey, model }) {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: model,
+      max_tokens: 16,
+      messages: [{ role: 'user', content: 'Balas hanya dengan kata: ok' }]
+    })
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error('HTTP ' + res.status + ': ' + JSON.stringify(json).slice(0, 200));
+  const text = (json.content || []).map(b => b.text || '').join('');
+  if (!text.trim()) throw new Error('Respons kosong.');
+  return text.trim().slice(0, 120);
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.type !== 'test') return;
+  (async () => {
+    try {
+      const cfg = await getConfig();
+      let text;
+      switch (cfg.provider) {
+        case 'anthropic':
+          if (!cfg.anthropicKey) throw new Error('API key Anthropic belum diisi.');
+          text = await probeAnthropic({ apiKey: cfg.anthropicKey, model: cfg.anthropicModel });
+          break;
+        case 'openai':
+          if (!cfg.openaiKey) throw new Error('API key OpenAI belum diisi.');
+          text = await probeOpenAICompatible({ url: 'https://api.openai.com/v1', apiKey: cfg.openaiKey, model: cfg.openaiModel });
+          break;
+        case 'gemini':
+          if (!cfg.geminiKey) throw new Error('API key Gemini belum diisi.');
+          text = await new Promise((resolve, reject) => {
+            askGemini({
+              apiKey: cfg.geminiKey, model: cfg.geminiModel,
+              system: '', userText: 'Balas hanya dengan kata: ok',
+              onToken: (t) => resolve(t.trim().slice(0, 120))
+            }).catch(reject);
+          });
+          break;
+        case 'custom':
+        default:
+          if (!cfg.customUrl) throw new Error('URL endpoint custom belum diisi.');
+          text = await probeOpenAICompatible({ url: cfg.customUrl, apiKey: cfg.customKey, model: cfg.customModel });
+          break;
+      }
+      sendResponse({ ok: true, text });
+    } catch (err) {
+      sendResponse({ ok: false, error: err.message || String(err) });
+    }
+  })();
+  return true;
 });
