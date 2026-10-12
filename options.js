@@ -1,144 +1,293 @@
-/* Jawab - halaman pengaturan */
+/* Jawab - options.js v0.3.0
+   Alur Simpan/Tes: validasi -> (custom: peringatan HTTP + izin origin via user gesture)
+   -> simpan / panggil API. Error permission tidak pernah ditelan.
+*/
+(function () {
+  'use strict';
 
-const DEFAULTS = {
-  provider: 'custom',
-  openaiKey: '',
-  openaiModel: 'gpt-4o-mini',
-  anthropicKey: '',
-  anthropicModel: 'claude-3-5-sonnet-20241022',
-  geminiKey: '',
-  geminiModel: 'gemini-2.0-flash',
-  customUrl: 'http://100.77.241.10:20128/v1',
-  customKey: '',
-  customModel: 'joko/muse',
-  systemPrompt: 'Kamu adalah asisten yang menjawab dengan ringkas, langsung ke inti, dan jelas dalam Bahasa Indonesia. Jika diberi teks yang diseleksi beserta pertanyaan, jawab berdasarkan teks tersebut.'
-};
+  const state = { provider: 'custom', ackedHttpHosts: [] };
 
-/* Field yang tampil per provider: [id, label, placeholder, tipe] */
-const FIELDS = {
-  custom: [
-    ['customUrl', 'Base URL', 'http://100.77.241.10:20128/v1', 'text', 'Tanpa /chat/completions di belakangnya.'],
-    ['customKey', 'API key (opsional)', 'kunci akses endpoint', 'password', ''],
-    ['customModel', 'Model', 'joko/muse', 'text', '']
-  ],
-  gemini: [
-    ['geminiKey', 'API key', 'AIza...', 'password', 'Dapatkan gratis di Google AI Studio.'],
-    ['geminiModel', 'Model', 'gemini-2.0-flash', 'text', '']
-  ],
-  openai: [
-    ['openaiKey', 'API key', 'sk-...', 'password', 'Dari platform.openai.com.'],
-    ['openaiModel', 'Model', 'gpt-4o-mini', 'text', '']
-  ],
-  anthropic: [
-    ['anthropicKey', 'API key', 'sk-ant-...', 'password', 'Dari console.anthropic.com.'],
-    ['anthropicModel', 'Model', 'claude-3-5-sonnet-20241022', 'text', '']
-  ]
-};
+  const $ = (id) => document.getElementById(id);
+  const val = (id) => { const e = $(id); return e ? e.value : ''; };
 
-let provider = DEFAULTS.provider;
-const values = {};
+  /* ---------- render ---------- */
 
-function esc(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
+  function fieldRow(id, label, type, hint) {
+    return '<label for="' + id + '">' + label + '</label>' +
+      '<input type="' + (type || 'text') + '" id="' + id + '" value="" autocomplete="off" spellcheck="false">' +
+      (hint ? '<div class="hint">' + hint + '</div>' : '');
+  }
 
-function renderFields() {
-  const box = document.getElementById('fieldsBox');
-  box.innerHTML = FIELDS[provider].map(([id, label, ph, type, hint]) =>
-    `<label for="${id}">${esc(label)}</label>` +
-    `<input type="${type}" id="${id}" placeholder="${esc(ph)}" value="${esc(values[id] || '')}">` +
-    (hint ? `<div class="hint">${esc(hint)}</div>` : '')
-  ).join('');
-}
+  function renderFields() {
+    const box = $('fieldsBox');
+    const H = JAWAB_MODEL_HINTS;
+    let html = '';
+    if (state.provider === 'custom') {
+      html += fieldRow('f-customUrl', 'Base URL endpoint', 'text',
+        'cth: https://api.contoh.com/v1 — tanpa /chat/completions di akhir. Key boleh kosong bila endpoint tidak butuh.');
+      html += '<div class="httpwarn" id="httpWarn"><b>HTTP tidak terenkripsi.</b> Key dan isi request bisa disadap di jaringan. ' +
+        'Hanya untuk endpoint lokal/pribadi.<br><label style="margin-top:6px;font-weight:400">' +
+        '<input type="checkbox" id="httpAck" style="width:auto"> Saya paham risikonya, lanjutkan dengan HTTP.</label></div>';
+      html += fieldRow('f-customKey', 'API key (opsional)', 'password', 'Dikosongkan bila endpoint tidak memakai key.');
+      html += fieldRow('f-customModel', 'Model ID', 'text', H.custom + '. ID model custom tidak disamakan dengan katalog provider resmi.');
+    } else if (state.provider === 'openai') {
+      html += fieldRow('f-openaiKey', 'API key OpenAI', 'password', 'Dari platform.openai.com.');
+      html += fieldRow('f-openaiModel', 'Model', 'text', H.openai + '.');
+    } else if (state.provider === 'anthropic') {
+      html += fieldRow('f-anthropicKey', 'API key Anthropic', 'password', 'Dari console.anthropic.com.');
+      html += fieldRow('f-anthropicModel', 'Model', 'text', H.anthropic + '.');
+    } else if (state.provider === 'gemini') {
+      html += fieldRow('f-geminiKey', 'API key Gemini', 'password', 'Gratis dari Google AI Studio.');
+      html += fieldRow('f-geminiModel', 'Model', 'text', H.gemini + '.');
+    }
+    box.innerHTML = html;
+    const urlInput = $('f-customUrl');
+    if (urlInput) urlInput.addEventListener('input', updateHttpWarn);
+  }
 
-function markSelected() {
-  document.querySelectorAll('.prov').forEach(el =>
-    el.classList.toggle('sel', el.dataset.p === provider));
-}
+  function updateHttpWarn() {
+    const warn = $('httpWarn');
+    if (!warn) return;
+    const v = val('f-customUrl').trim();
+    let isHttp = false;
+    try { isHttp = new URL(v).protocol === 'http:'; } catch (e) {}
+    warn.classList.toggle('show', isHttp);
+  }
 
-function collect() {
-  const cfg = { provider, systemPrompt: document.getElementById('systemPrompt').value.trim() };
-  FIELDS[provider].forEach(([id]) => {
-    const el = document.getElementById(id);
-    if (el) { cfg[id] = el.value.trim(); values[id] = cfg[id]; }
-  });
-  /* bawa juga nilai provider lain yang pernah diisi */
-  Object.keys(values).forEach(k => { if (!(k in cfg)) cfg[k] = values[k]; });
-  return cfg;
-}
+  function renderProviderCards() {
+    document.querySelectorAll('.prov').forEach((card) => {
+      const sel = card.dataset.p === state.provider;
+      card.classList.toggle('sel', sel);
+      card.setAttribute('aria-pressed', sel ? 'true' : 'false');
+    });
+  }
 
-function originOf(url) {
-  try { return new URL(url).origin + '/*'; } catch (e) { return null; }
-}
+  function selectProvider(p) {
+    state.provider = p;
+    renderProviderCards();
+    fillForm();
+  }
 
-function setStatus(text, cls) {
-  const st = document.getElementById('status');
-  st.textContent = text;
-  st.className = 'status ' + (cls || '');
-}
+  /* ---------- load / fill ---------- */
 
-async function load() {
-  const s = await chrome.storage.local.get(Object.keys(DEFAULTS));
-  const cfg = Object.assign({}, DEFAULTS, s);
-  provider = cfg.provider;
-  Object.keys(DEFAULTS).forEach(k => { values[k] = cfg[k] || ''; });
-  document.getElementById('systemPrompt').value = cfg.systemPrompt;
-  markSelected();
-  renderFields();
-}
+  async function load() {
+    const keys = Object.keys(JAWAB_DEFAULTS).concat(['jawabAckedHttp']);
+    const v = await chrome.storage.local.get(keys);
+    state.provider = v.provider || JAWAB_DEFAULTS.provider;
+    state.ackedHttpHosts = Array.isArray(v.jawabAckedHttp) ? v.jawabAckedHttp : [];
+    renderProviderCards();
+    fillForm(v);
+    $('systemPrompt').value = (typeof v.systemPrompt === 'string') ? v.systemPrompt : JAWAB_DEFAULTS.systemPrompt;
+    $('footer').textContent = 'Jawab v' + chrome.runtime.getManifest().version +
+      ' — seleksi teks/kode atau potret area, simpan ke Library, proses dengan AI saat diminta.';
+    const logo = $('logo');
+    logo.addEventListener('error', () => { logo.style.display = 'none'; });
+  }
 
-document.querySelectorAll('.prov').forEach(el =>
-  el.addEventListener('click', () => {
-    collect(); /* simpan dulu yang sedang diketik */
-    provider = el.dataset.p;
-    markSelected();
+  function fillForm(v) {
+    v = v || {};
     renderFields();
-    setStatus('', '');
-  }));
+    const set = (id, value, def) => {
+      const e = $(id);
+      if (e) e.value = (typeof value === 'string') ? value : (def || '');
+    };
+    set('f-customUrl', v.customUrl, JAWAB_DEFAULTS.customUrl);
+    set('f-customKey', v.customKey, '');
+    set('f-customModel', v.customModel, JAWAB_DEFAULTS.customModel);
+    set('f-openaiKey', v.openaiKey, '');
+    set('f-openaiModel', v.openaiModel, JAWAB_DEFAULTS.openaiModel);
+    set('f-anthropicKey', v.anthropicKey, '');
+    set('f-anthropicModel', v.anthropicModel, JAWAB_DEFAULTS.anthropicModel);
+    set('f-geminiKey', v.geminiKey, '');
+    set('f-geminiModel', v.geminiModel, JAWAB_DEFAULTS.geminiModel);
+    updateHttpWarn();
+  }
 
-document.getElementById('save').addEventListener('click', async () => {
-  const cfg = collect();
-  await chrome.storage.local.set(cfg);
-  if (cfg.provider === 'custom' && cfg.customUrl) {
-    const pattern = originOf(cfg.customUrl);
-    if (pattern) {
-      try {
-        const granted = await chrome.permissions.request({ origins: [pattern] });
-        if (!granted) {
-          setStatus('Tersimpan, tapi izin ke ' + pattern + ' ditolak. Request akan gagal.', 'err');
-          return;
+  function currentFormCfg() {
+    return {
+      provider: state.provider,
+      openaiKey: val('f-openaiKey'), openaiModel: val('f-openaiModel').trim(),
+      anthropicKey: val('f-anthropicKey'), anthropicModel: val('f-anthropicModel').trim(),
+      geminiKey: val('f-geminiKey'), geminiModel: val('f-geminiModel').trim(),
+      customUrl: val('f-customUrl').trim(), customKey: val('f-customKey'), customModel: val('f-customModel').trim(),
+      systemPrompt: val('systemPrompt')
+    };
+  }
+
+  /* ---------- validasi ---------- */
+
+  function validate(cfg) {
+    const errors = [];
+    if (cfg.provider === 'custom') {
+      if (!cfg.customUrl) errors.push('Base URL endpoint custom wajib diisi.');
+      else {
+        let u;
+        try { u = new URL(cfg.customUrl); }
+        catch (e) { errors.push('Base URL tidak valid.'); }
+        if (u && u.protocol !== 'http:' && u.protocol !== 'https:') {
+          errors.push('Base URL harus http:// atau https://.');
         }
-      } catch (e) { /* lanjut */ }
+      }
+      if (!cfg.customModel) errors.push('Model ID custom wajib diisi.');
+    } else if (cfg.provider === 'openai') {
+      if (!cfg.openaiKey) errors.push('API key OpenAI wajib diisi.');
+      if (!cfg.openaiModel) errors.push('Model OpenAI wajib diisi.');
+    } else if (cfg.provider === 'anthropic') {
+      if (!cfg.anthropicKey) errors.push('API key Anthropic wajib diisi.');
+      if (!cfg.anthropicModel) errors.push('Model Anthropic wajib diisi.');
+    } else if (cfg.provider === 'gemini') {
+      if (!cfg.geminiKey) errors.push('API key Gemini wajib diisi.');
+      if (!cfg.geminiModel) errors.push('Model Gemini wajib diisi.');
+    }
+    return errors;
+  }
+
+  function checkHttpAck(cfg) {
+    if (cfg.provider !== 'custom') return null;
+    let u;
+    try { u = new URL(cfg.customUrl); } catch (e) { return null; }
+    if (u.protocol !== 'http:') return null;
+    if (state.ackedHttpHosts.indexOf(u.host) !== -1) return null;
+    const box = $('httpAck');
+    if (!box || !box.checked) {
+      return 'Endpoint memakai HTTP tanpa enkripsi. Centang persetujuan pada peringatan di atas untuk lanjut.';
+    }
+    return null;
+  }
+
+  /* Izin origin custom: dipanggil LANGSUNG dari user gesture, sebelum await lain. */
+  async function ensureCustomPermission(url) {
+    const u = new URL(url);
+    const pattern = u.origin + '/*';
+    let has = false;
+    try { has = await chrome.permissions.contains({ origins: [pattern] }); }
+    catch (e) { throw new Error('Gagal memeriksa izin origin: ' + e.message); }
+    if (has) return;
+    let granted = false;
+    try {
+      granted = await chrome.permissions.request({ origins: [pattern] });
+    } catch (e) {
+      throw new Error('Gagal meminta izin akses ke ' + u.origin + ': ' + e.message);
+    }
+    if (!granted) {
+      throw new Error('Izin akses ke ' + u.origin + ' DITOLAK. Extension tidak bisa menjangkau endpoint tanpanya.');
     }
   }
-  setStatus('Tersimpan.', 'ok');
-  setTimeout(() => setStatus('', ''), 2500);
-});
 
-document.getElementById('test').addEventListener('click', async () => {
-  const btn = document.getElementById('test');
-  const box = document.getElementById('testResult');
-  btn.disabled = true;
-  box.className = '';
-  box.style.display = 'block';
-  box.style.background = 'var(--accent-soft)';
-  box.style.color = 'var(--muted)';
-  box.textContent = 'Menghubungi provider...';
-  try {
-    await chrome.storage.local.set(collect());
-    const res = await chrome.runtime.sendMessage({ type: 'test' });
-    if (res && res.ok) {
-      box.className = 'ok';
-      box.textContent = 'Koneksi berhasil. Respons provider: "' + res.text + '"';
-    } else {
-      box.className = 'err';
-      box.textContent = 'Gagal: ' + ((res && res.error) || 'tidak ada respons dari background.');
-    }
-  } catch (e) {
-    box.className = 'err';
-    box.textContent = 'Gagal: ' + (e.message || String(e));
+  function setStatus(msg, ok) {
+    const s = $('status');
+    s.textContent = msg;
+    s.className = 'status ' + (ok ? 'ok' : 'err');
   }
-  btn.disabled = false;
-});
 
-load();
+  function showResult(ok, html) {
+    const r = $('testResult');
+    r.className = ok ? 'ok' : 'err';
+    r.innerHTML = html;
+    r.style.display = 'block';
+  }
+
+  /* ---------- aksi ---------- */
+
+  async function onSave() {
+    setStatus('', true);
+    const cfg = currentFormCfg();
+    const errors = validate(cfg);
+    if (errors.length) { setStatus(errors[0], false); return; }
+    try {
+      if (cfg.provider === 'custom') {
+        const ackErr = checkHttpAck(cfg);
+        if (ackErr) { setStatus(ackErr, false); return; }
+        await ensureCustomPermission(cfg.customUrl);
+      }
+      const toSave = {
+        provider: cfg.provider,
+        openaiKey: cfg.openaiKey, openaiModel: cfg.openaiModel,
+        anthropicKey: cfg.anthropicKey, anthropicModel: cfg.anthropicModel,
+        geminiKey: cfg.geminiKey, geminiModel: cfg.geminiModel,
+        customUrl: cfg.customUrl, customKey: cfg.customKey, customModel: cfg.customModel,
+        systemPrompt: cfg.systemPrompt
+      };
+      if (cfg.provider === 'custom') {
+        try {
+          const u = new URL(cfg.customUrl);
+          if (u.protocol === 'http:' && state.ackedHttpHosts.indexOf(u.host) === -1) {
+            state.ackedHttpHosts.push(u.host);
+            toSave.jawabAckedHttp = state.ackedHttpHosts;
+          }
+        } catch (e) {}
+      }
+      await chrome.storage.local.set(toSave);
+      setStatus('Tersimpan.', true);
+    } catch (e) {
+      setStatus(e.message || String(e), false);
+    }
+  }
+
+  function makeTestImage() {
+    const c = document.createElement('canvas');
+    c.width = 360; c.height = 120;
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 360, 120);
+    g.fillStyle = '#111111';
+    g.font = 'bold 34px sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('TES VISION 123', 180, 60);
+    return c.toDataURL('image/png');
+  }
+
+  async function onTest(isVision) {
+    setStatus('', true);
+    $('testResult').style.display = 'none';
+    const cfg = currentFormCfg();
+    const errors = validate(cfg);
+    if (errors.length) { setStatus(errors[0], false); return; }
+    const btn = $(isVision ? 'testVision' : 'test');
+    try {
+      if (cfg.provider === 'custom') {
+        const ackErr = checkHttpAck(cfg);
+        if (ackErr) { setStatus(ackErr, false); return; }
+        await ensureCustomPermission(cfg.customUrl);
+      }
+      btn.disabled = true;
+      const target = cfg.provider + ' / ' +
+        (cfg.provider === 'openai' ? cfg.openaiModel :
+          cfg.provider === 'anthropic' ? cfg.anthropicModel :
+            cfg.provider === 'gemini' ? cfg.geminiModel : (cfg.customModel || '(model kosong)'));
+      setStatus('Menghubungi ' + target + ' ... (memakai API sungguhan)', true);
+      const msg = { type: isVision ? 'test-vision' : 'test', cfg: cfg };
+      if (isVision) msg.imageDataUrl = makeTestImage();
+      const res = await chrome.runtime.sendMessage(msg);
+      if (res && res.ok) {
+        setStatus('Berhasil.', true);
+        showResult(true, '<b>' + escapeHtml(res.target || target) + '</b><br>Respons: ' + escapeHtml(res.text || '(kosong)'));
+      } else {
+        setStatus('Gagal.', false);
+        showResult(false, '<b>' + escapeHtml(target) + '</b><br>' + escapeHtml((res && res.error) || 'tidak diketahui'));
+      }
+    } catch (e) {
+      setStatus('Gagal.', false);
+      showResult(false, escapeHtml(e.message || String(e)));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  /* ---------- init ---------- */
+
+  document.querySelectorAll('.prov').forEach((card) => {
+    card.addEventListener('click', () => selectProvider(card.dataset.p));
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectProvider(card.dataset.p); }
+    });
+  });
+  $('save').addEventListener('click', onSave);
+  $('test').addEventListener('click', () => onTest(false));
+  $('testVision').addEventListener('click', () => onTest(true));
+
+  load().catch((e) => setStatus('Gagal memuat pengaturan: ' + e.message, false));
+})();

@@ -1,394 +1,834 @@
-/* Jawab - content script v0.2.0
-   - Seleksi teks -> tombol "?" melayang -> popup jawaban teks
-   - Tombol gunting melayang (draggable) -> drag area -> screenshot -> popup jawaban gambar
-   UI dirender di dalam Shadow DOM agar tidak bentrok dengan CSS halaman. */
-(() => {
+/* Jawab - content script v0.3.0
+   - Tombol "?" untuk seleksi teks/kode -> popup aksi (Simpan/Salin/Tanya AI).
+   - Tombol gunting draggable -> capture area -> preview -> Simpan/Unduh/Proses AI.
+   - State draft eksplisit; hidePanel() tidak pernah menghapus draft.
+   - Capture sekali per snapshot; retry/reuse memakai gambar yang sama.
+   - Tidak ada request AI otomatis.
+*/
+(function () {
   'use strict';
+  if (window.__jawabLoaded) return;
+  window.__jawabLoaded = true;
 
-  const BTN = 34;
-  const SCISSORS_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>';
-
+  /* ============ state ============ */
   let host = null;
   let shadow = null;
-  let floatBtn = null;
-  let scissorsBtn = null;
-  let panel = null;
-  let answerEl = null;
-  let thumbEl = null;
+  let qBtn = null;        /* tombol "?" seleksi */
+  let cutBtn = null;      /* tombol gunting */
+  let panel = null;       /* popup */
+  let draft = null;       /* {kind:'text',text,isCode,language,sourceUrl,sourceTitle}
+                             | {kind:'image',imageId,thumb,title,sourceUrl,sourceTitle} */
   let port = null;
-  let currentText = '';
-  let panelMode = 'text'; /* 'text' | 'image' */
-  let pendingRect = null;
-  let answering = false;
+  let currentRequestId = null;
   let lastRaw = '';
+  let lastMeta = null;
+  let answering = false;
+  let expectDisconnect = false;
+  let captureSession = null; /* {overlay, rectEl, startX, startY, cancelled, ...listeners} */
+  let currentAction = 'explain';
 
+  const MIN_SEL = 3;
+
+  /* ============ css ============ */
   const CSS = `
-    .jbtn{pointer-events:auto;position:fixed;width:34px;height:34px;border-radius:50%;
-      background:#4f46e5;color:#fff;border:none;cursor:pointer;z-index:3;
-      display:flex;align-items:center;justify-content:center;
-      box-shadow:0 2px 10px rgba(0,0,0,.35);font-size:17px;font-weight:700;font-family:system-ui,sans-serif;}
+    .jbtn{position:fixed;z-index:2147483647;width:34px;height:34px;border-radius:50%;
+      border:none;background:#4f46e5;color:#fff;font-size:17px;font-weight:700;cursor:pointer;
+      box-shadow:0 2px 10px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;
+      font-family:system-ui,sans-serif;}
     .jbtn:hover{background:#4338ca;}
-    .jscis{pointer-events:auto;position:fixed;width:42px;height:42px;border-radius:50%;
-      background:#4f46e5;color:#fff;border:none;cursor:grab;z-index:3;opacity:.92;
-      display:flex;align-items:center;justify-content:center;
-      box-shadow:0 2px 12px rgba(0,0,0,.4);}
-    .jscis:hover{opacity:1;background:#4338ca;}
-    .jscis:active{cursor:grabbing;}
-    .jscis svg{width:22px;height:22px;pointer-events:none;}
-    .jpanel{pointer-events:auto;position:fixed;width:360px;max-width:92vw;max-height:62vh;overflow:auto;
-      background:#ffffff;color:#1e1b2e;border-radius:12px;z-index:4;
-      box-shadow:0 8px 30px rgba(0,0,0,.35);font-family:system-ui,-apple-system,sans-serif;font-size:13px;}
-    .jhead{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;
-      border-bottom:1px solid #e5e7eb;font-weight:700;}
-    .jx{background:none;border:none;font-size:16px;cursor:pointer;color:#6b7280;line-height:1;}
-    .jx:hover{color:#111;}
-    .jsel{padding:8px 12px;background:#f5f3ff;color:#4c1d95;font-size:11.5px;
-      max-height:72px;overflow:auto;border-bottom:1px solid #e5e7eb;}
-    .jthumb{padding:8px 12px 0;}
-    .jthumb img{max-width:100%;border-radius:8px;border:1px solid #e5e7eb;display:block;}
-    .jthumb .tload{font-size:11.5px;color:#6b7280;}
-    .jrow{display:flex;gap:6px;padding:8px 12px;}
-    .jinput{flex:1;border:1px solid #d1d5db;border-radius:8px;padding:7px 10px;font-size:13px;outline:none;min-width:0;}
-    .jinput:focus{border-color:#4f46e5;}
-    .jgo{background:#4f46e5;color:#fff;border:none;border-radius:8px;padding:7px 14px;
-      font-size:13px;cursor:pointer;font-weight:600;white-space:nowrap;}
-    .jgo:hover{background:#4338ca;}
-    .jgo:disabled{opacity:.6;cursor:default;}
-    .jchips{display:flex;gap:6px;padding:0 12px 8px;flex-wrap:wrap;}
-    .jchip{background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:20px;
-      padding:3px 10px;font-size:11.5px;cursor:pointer;}
-    .jchip:hover{background:#e0e7ff;}
-    .jans{padding:4px 12px 12px;line-height:1.55;font-size:13px;word-wrap:break-word;}
+    .jcut{width:44px;height:44px;font-size:20px;}
+    .jpanel{position:fixed;z-index:2147483647;width:340px;max-width:calc(100vw - 24px);
+      background:#fff;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.28);
+      font-family:system-ui,sans-serif;font-size:13px;color:#111;overflow:hidden;}
+    .jhead{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#4f46e5;color:#fff;
+      font-weight:700;font-size:13px;}
+    .jhead .jx{margin-left:auto;background:none;border:none;color:#fff;font-size:16px;cursor:pointer;
+      padding:2px 6px;border-radius:6px;}
+    .jhead .jx:hover{background:rgba(255,255,255,.2);}
+    .jbody{padding:10px 12px;max-height:60vh;overflow-y:auto;}
+    .jprev{background:#f4f4f5;border-radius:8px;padding:8px 10px;margin:0 0 8px;max-height:140px;
+      overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12px;}
+    .jthumb{width:100%;border-radius:8px;margin-bottom:8px;display:block;background:#f4f4f5;}
+    .jrow{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;}
+    .jbtn2{border:1px solid #c7d2fe;background:#eef2ff;color:#4338ca;border-radius:18px;
+      padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;}
+    .jbtn2:hover{background:#e0e7ff;}
+    .jbtn2.on{background:#4f46e5;color:#fff;border-color:#4f46e5;}
+    .jbtn2:disabled{opacity:.5;cursor:default;}
+    .jinput{width:100%;box-sizing:border-box;border:1px solid #d4d4d8;border-radius:8px;
+      padding:7px 9px;font-size:12px;margin-bottom:8px;font-family:inherit;}
+    .jsec{font-size:11px;font-weight:700;color:#71717a;text-transform:uppercase;
+      letter-spacing:.04em;margin:10px 0 6px;}
+    .jans{background:#fafafa;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.55;
+      max-height:260px;overflow-y:auto;word-break:break-word;margin-bottom:8px;}
+    .jans:empty{display:none;}
     .jans p{margin:6px 0;}
-    .jans h3,.jans h4{margin:8px 0 4px;}
-    .jans ul{margin:4px 0;padding-left:20px;}
-    .jans li{margin:2px 0;}
-    .jans pre{background:#1e1b2e;color:#e9e4ff;border-radius:8px;padding:10px;overflow:auto;font-size:12px;}
-    .jans code{background:#f3f4f6;border-radius:4px;padding:1px 5px;font-size:12px;font-family:ui-monospace,SFMono-Regular,monospace;}
-    .jans pre code{background:none;padding:0;color:inherit;}
-    .jerr{color:#b91c1c;background:#fef2f2;border-radius:8px;padding:8px;margin:4px 0;}
-    .jload{color:#6b7280;padding:4px 0;}
-    .jload span{display:inline-block;animation:jb 1s infinite;}
-    .jload span:nth-child(2){animation-delay:.2s}
-    .jload span:nth-child(3){animation-delay:.4s}
-    @keyframes jb{0%,100%{opacity:.2}50%{opacity:1}}
-    .jcap{pointer-events:auto;position:fixed;inset:0;z-index:5;cursor:crosshair;background:rgba(0,0,0,.35);}
-    .jcap-bar{position:fixed;top:14px;left:50%;transform:translateX(-50%);
-      background:#1e1b2e;color:#fff;font-size:13px;padding:8px 18px;border-radius:20px;
-      font-family:system-ui,sans-serif;white-space:nowrap;}
-    .jcap-rect{position:fixed;border:2px solid #818cf8;background:rgba(79,70,229,.12);}
-    .jact{display:flex;gap:8px;padding:0 12px 12px;}
-    .jcopy,.jrecap{border:1px solid #c7d2fe;background:#eef2ff;color:#4338ca;border-radius:20px;
-      padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;}
-    .jcopy:hover,.jrecap:hover{background:#e0e7ff;}
+    .jans pre{background:#1e1e2e;color:#e8e8f0;padding:8px;border-radius:6px;overflow:auto;font-size:12px;}
+    .jans code{background:#eee;border-radius:4px;padding:1px 5px;font-size:12px;}
+    .jans pre code{background:none;padding:0;}
+    .jerr{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:8px;
+      padding:8px 10px;font-size:12px;margin-bottom:8px;}
+    .jload{color:#6b7280;font-size:12px;margin-bottom:8px;}
+    .jnote{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;
+      padding:8px 10px;font-size:12px;margin-bottom:8px;}
+    .jcap{position:fixed;inset:0;z-index:2147483646;cursor:crosshair;background:rgba(0,0,0,.08);}
+    .jcap-rect{position:fixed;border:2px solid #818cf8;background:rgba(79,70,229,.12);z-index:2147483646;}
+    .jcap-hint{position:fixed;z-index:2147483646;background:#111;color:#fff;font-size:12px;
+      padding:6px 10px;border-radius:8px;pointer-events:none;font-family:system-ui,sans-serif;}
+    .jtoast{position:fixed;z-index:2147483647;bottom:24px;left:50%;transform:translateX(-50%);
+      background:#111;color:#fff;font-size:13px;padding:10px 16px;border-radius:10px;
+      box-shadow:0 4px 16px rgba(0,0,0,.3);font-family:system-ui,sans-serif;max-width:80vw;}
   `;
 
   function ensureHost() {
     if (host) return;
     host = document.createElement('div');
-    host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;';
-    document.documentElement.appendChild(host);
-    shadow = host.attachShadow({ mode: 'open' });
+    host.id = 'jawab-host';
     const st = document.createElement('style');
     st.textContent = CSS;
-    shadow.appendChild(st);
+    host.appendChild(st);
+    shadow = host.attachShadow({ mode: 'open' });
+    document.documentElement.appendChild(host);
   }
 
-  function clamp(v, min, max) { return Math.min(Math.max(min, v), max); }
+  function el(tag, cls, html) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html != null) e.innerHTML = html;
+    return e;
+  }
 
+  /* escape HTML: renderer tidak pernah memasukkan raw HTML */
   function esc(s) {
-    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  /* Mini markdown renderer: code block, bold, italic, inline code, heading, list. */
+  /* mini markdown: escape dulu, lalu bold/code/fenced-code/list */
   function md(src) {
+    let h = esc(src);
     const blocks = [];
-    let t = esc(src).replace(/```[a-zA-Z]*\n([\s\S]*?)```/g, (m, code) => {
-      blocks.push('<pre><code>' + code.replace(/\n$/, '') + '</code></pre>');
+    h = h.replace(/```(\w*)\n?([\s\S]*?)```/g, (m, lang, code) => {
+      blocks.push('<pre><code>' + code + '</code></pre>');
       return '\u0000' + (blocks.length - 1) + '\u0000';
     });
-    t = t.replace(/^### (.*)$/gm, '<h4>$1</h4>')
-         .replace(/^## (.*)$/gm, '<h3>$1</h3>')
-         .replace(/^# (.*)$/gm, '<h3>$1</h3>');
-    t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-         .replace(/(^|\W)\*([^*\n]+)\*/g, '$1<em>$2</em>')
-         .replace(/`([^`\n]+)`/g, '<code>$1</code>');
-    t = t.replace(/^\s*[-*] (.*)$/gm, '<li>$1</li>');
-    t = t.replace(/((?:<li>.*<\/li>\s*)+)/g, '<ul>$1</ul>');
-    t = t.split(/\n{2,}/).map(p =>
-      /^\s*<(h3|h4|ul|pre)/.test(p) ? p : '<p>' + p.replace(/\n/g, '<br>') + '</p>'
-    ).join('');
-    return t.replace(/\u0000(\d+)\u0000/g, (m, i) => blocks[+i]);
+    h = h.replace(/^### (.*)$/gm, '<b>$1</b>')
+      .replace(/^## (.*)$/gm, '<b>$1</b>')
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+      .replace(/^\s*[-*] (.*)$/gm, '<li>$1</li>')
+      .replace(/^\s*\d+\. (.*)$/gm, '<li>$1</li>');
+    h = h.split('\n').map((ln) => ln.trim() ? '<p>' + ln + '</p>' : '').join('');
+    h = h.replace(/\u0000(\d+)\u0000/g, (m, i) => blocks[+i]);
+    return h;
   }
 
-  function hideBtn() {
-    if (floatBtn) { floatBtn.remove(); floatBtn = null; }
-  }
-
-  function hidePanel() {
-    if (panel) { panel.remove(); panel = null; answerEl = null; thumbEl = null; }
-    if (port) { try { port.disconnect(); } catch (e) {} port = null; }
-    answering = false;
-    pendingRect = null;
-  }
-
-  /* ---------- tombol "?" untuk teks yang diseleksi ---------- */
-
-  function showBtn(x, y) {
+  function toast(msg, ms) {
     ensureHost();
-    hideBtn();
-    floatBtn = document.createElement('button');
-    floatBtn.className = 'jbtn';
-    floatBtn.textContent = '?';
-    floatBtn.title = 'Tanya Jawab AI';
-    floatBtn.style.left = clamp(x, 8, window.innerWidth - BTN - 8) + 'px';
-    floatBtn.style.top = clamp(y, 8, window.innerHeight - BTN - 8) + 'px';
-    floatBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openPanel(parseFloat(floatBtn.style.left), parseFloat(floatBtn.style.top), 'text');
-    });
-    shadow.appendChild(floatBtn);
+    const t = el('div', 'jtoast', esc(msg));
+    shadow.appendChild(t);
+    setTimeout(() => t.remove(), ms || 3500);
   }
 
-  /* ---------- tombol gunting melayang (draggable, persisten) ---------- */
+  /* ============ messaging ke background ============ */
 
-  async function initScissors() {
-    ensureHost();
-    if (scissorsBtn) return;
-    let left = window.innerWidth - 58;
-    let top = window.innerHeight - 58;
+  function bg(msg) {
+    return chrome.runtime.sendMessage(msg);
+  }
+
+  async function loadBtnPos() {
     try {
-      const s = await chrome.storage.local.get(['jawabBtnLeft', 'jawabBtnTop']);
-      if (typeof s.jawabBtnLeft === 'number') left = clamp(s.jawabBtnLeft, 8, window.innerWidth - 50);
-      if (typeof s.jawabBtnTop === 'number') top = clamp(s.jawabBtnTop, 8, window.innerHeight - 50);
+      const r = await bg({ type: 'ui-pref-get' });
+      if (r && r.ok) return { left: r.btnLeft, top: r.btnTop };
     } catch (e) {}
-    scissorsBtn = document.createElement('button');
-    scissorsBtn.className = 'jscis';
-    scissorsBtn.innerHTML = SCISSORS_SVG;
-    scissorsBtn.title = 'Potret area lalu tanya AI (bisa digeser)';
-    scissorsBtn.style.left = left + 'px';
-    scissorsBtn.style.top = top + 'px';
-    scissorsBtn.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const sx = e.clientX, sy = e.clientY;
-      const sl = parseFloat(scissorsBtn.style.left), st = parseFloat(scissorsBtn.style.top);
-      let moved = false;
-      const mv = (ev) => {
-        const dx = ev.clientX - sx, dy = ev.clientY - sy;
-        if (Math.abs(dx) + Math.abs(dy) > 6) moved = true;
+    return { left: null, top: null };
+  }
+
+  function saveBtnPos(left, top) {
+    bg({ type: 'ui-pref-set', left: left, top: top }).catch(() => {});
+  }
+
+  /* ============ tombol gunting (draggable) ============ */
+
+  function initScissors() {
+    ensureHost();
+    if (cutBtn) return;
+    cutBtn = el('button', 'jbtn jcut', '&#9986;');
+    cutBtn.title = 'Potret area (atau klik ikon Jawab / Alt+Shift+S)';
+    cutBtn.setAttribute('aria-label', 'Potret area untuk Jawab');
+    shadow.appendChild(cutBtn);
+    loadBtnPos().then((p) => {
+      if (typeof p.left === 'number') cutBtn.style.left = p.left + 'px';
+      else cutBtn.style.right = '18px';
+      if (typeof p.top === 'number') cutBtn.style.top = p.top + 'px';
+      else cutBtn.style.bottom = '18px';
+    });
+    let sx, sy, ox, oy, moved;
+    cutBtn.addEventListener('mousedown', (e) => {
+      moved = false; sx = e.clientX; sy = e.clientY;
+      const r = cutBtn.getBoundingClientRect(); ox = r.left; oy = r.top;
+      cutBtn.style.right = 'auto'; cutBtn.style.bottom = 'auto';
+      const mm = (ev) => {
+        if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 6) moved = true;
         if (moved) {
-          scissorsBtn.style.left = clamp(sl + dx, 8, window.innerWidth - 50) + 'px';
-          scissorsBtn.style.top = clamp(st + dy, 8, window.innerHeight - 50) + 'px';
+          cutBtn.style.left = (ox + ev.clientX - sx) + 'px';
+          cutBtn.style.top = (oy + ev.clientY - sy) + 'px';
         }
       };
-      const up = () => {
-        document.removeEventListener('mousemove', mv);
-        document.removeEventListener('mouseup', up);
+      const mu = () => {
+        document.removeEventListener('mousemove', mm);
+        document.removeEventListener('mouseup', mu);
         if (moved) {
-          try {
-            chrome.storage.local.set({
-              jawabBtnLeft: parseFloat(scissorsBtn.style.left),
-              jawabBtnTop: parseFloat(scissorsBtn.style.top)
-            });
-          } catch (err) {}
+          const r2 = cutBtn.getBoundingClientRect();
+          saveBtnPos(Math.round(r2.left), Math.round(r2.top));
         } else {
           enterCaptureMode();
         }
       };
-      document.addEventListener('mousemove', mv);
-      document.addEventListener('mouseup', up);
-    });
-    shadow.appendChild(scissorsBtn);
-  }
-
-  /* ---------- mode potret area ---------- */
-
-  function enterCaptureMode() {
-    ensureHost();
-    hideBtn();
-    hidePanel();
-    const ov = document.createElement('div');
-    ov.className = 'jcap';
-    ov.innerHTML = '<div class="jcap-bar">Drag untuk memilih area soal, ESC untuk batal</div>' +
-      '<div class="jcap-rect" style="display:none"></div>';
-    shadow.appendChild(ov);
-    const rectEl = ov.querySelector('.jcap-rect');
-    const cancel = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
-    const onKey = (e) => { if (e.key === 'Escape') cancel(); };
-    document.addEventListener('keydown', onKey);
-    ov.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      const x0 = e.clientX, y0 = e.clientY;
-      rectEl.style.display = 'block';
-      const mv = (ev) => {
-        const x = Math.min(x0, ev.clientX), y = Math.min(y0, ev.clientY);
-        const w = Math.abs(ev.clientX - x0), h = Math.abs(ev.clientY - y0);
-        rectEl.style.left = x + 'px'; rectEl.style.top = y + 'px';
-        rectEl.style.width = w + 'px'; rectEl.style.height = h + 'px';
-      };
-      const up = (ev) => {
-        document.removeEventListener('mousemove', mv);
-        document.removeEventListener('mouseup', up);
-        const x = Math.min(x0, ev.clientX), y = Math.min(y0, ev.clientY);
-        const w = Math.abs(ev.clientX - x0), h = Math.abs(ev.clientY - y0);
-        cancel();
-        if (w > 12 && h > 12) {
-          pendingRect = { x, y, w, h };
-          openPanel(x + w + 10, y, 'image');
-        }
-      };
-      document.addEventListener('mousemove', mv);
-      document.addEventListener('mouseup', up);
+      document.addEventListener('mousemove', mm);
+      document.addEventListener('mouseup', mu);
     });
   }
 
-  /* ---------- popup jawaban ---------- */
+  /* ============ tombol "?" seleksi teks ============ */
 
-  function openPanel(x, y, mode) {
-    ensureHost();
-    hideBtn();
-    hidePanel();
-    panelMode = mode;
-    panel = document.createElement('div');
-    panel.className = 'jpanel';
-    let topHtml;
-    if (mode === 'image') {
-      topHtml = '<div class="jthumb"><span class="tload">Memotret area...</span></div>';
-    } else {
-      const preview = currentText.length > 220 ? currentText.slice(0, 220) + '…' : currentText;
-      topHtml = '<div class="jsel">' + esc(preview) + '</div>';
+  function inPasswordField(node) {
+    let n = node;
+    while (n && n !== document.documentElement) {
+      if (n.tagName === 'INPUT' && n.type === 'password') return true;
+      n = n.parentNode;
     }
-    panel.innerHTML =
-      '<div class="jhead"><span>' + (mode === 'image' ? 'Jawab - tangkapan layar' : 'Jawab') + '</span>' +
-      '<button class="jx" title="Tutup">✕</button></div>' +
-      topHtml +
-      '<div class="jchips">' +
-      '<button class="jchip" data-q="Jelaskan dengan bahasa yang sederhana">Jelaskan</button>' +
-      '<button class="jchip" data-q="Ringkas poin-poin pentingnya">Ringkas</button>' +
-      '<button class="jchip" data-q="Jawab pertanyaan ini dengan tepat dan langsung">Jawab soal</button>' +
-      '</div>' +
-      '<div class="jrow"><input class="jinput" placeholder="Tanya sesuatu… (opsional)"><button class="jgo">Kirim</button></div>' +
-      '<div class="jans"></div>';
-    const px = clamp(x, 8, window.innerWidth - 376);
-    let py = y + 12;
-    if (py + 340 > window.innerHeight) py = Math.max(8, y - 352);
-    panel.style.left = px + 'px';
-    panel.style.top = py + 'px';
-    shadow.appendChild(panel);
-
-    const input = panel.querySelector('.jinput');
-    const go = panel.querySelector('.jgo');
-    answerEl = panel.querySelector('.jans');
-    thumbEl = panel.querySelector('.jthumb');
-    panel.querySelector('.jx').addEventListener('click', hidePanel);
-    panel.querySelectorAll('.jchip').forEach(c =>
-      c.addEventListener('click', () => { input.value = c.dataset.q; doAsk(input.value); })
-    );
-    go.addEventListener('click', () => doAsk(input.value));
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') doAsk(input.value); });
-    input.focus();
+    return false;
   }
 
-  /* Tombol aksi ala QuestionAI: salin jawaban + potret lagi */
-  function showActions() {
-    if (!panel || panel.querySelector('.jact')) return;
-    const div = document.createElement('div');
-    div.className = 'jact';
-    div.innerHTML = '<button class="jcopy">Salin jawaban</button>' +
-      (panelMode === 'image' ? '<button class="jrecap">Potret lagi</button>' : '');
-    panel.appendChild(div);
-    const cp = div.querySelector('.jcopy');
-    cp.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(lastRaw);
-        cp.textContent = 'Tersalin!';
-        setTimeout(() => { cp.textContent = 'Salin jawaban'; }, 1500);
-      } catch (e) {
-        cp.textContent = 'Gagal menyalin';
-      }
-    });
-    const rc = div.querySelector('.jrecap');
-    if (rc) rc.addEventListener('click', () => { hidePanel(); enterCaptureMode(); });
-  }
-
-  function doAsk(question) {
-    if (answering || !panel) return;
-    answering = true;
-    lastRaw = '';
-    const go = panel.querySelector('.jgo');
-    if (go) go.disabled = true;
-    const loadingText = panelMode === 'image' ? 'Menganalisis gambar' : 'Menjawab';
-    answerEl.innerHTML = '<div class="jload">' + loadingText + '<span>.</span><span>.</span><span>.</span></div>';
-    let raw = '';
-    port = chrome.runtime.connect({ name: 'jawab-stream' });
-    port.onMessage.addListener((m) => {
-      if (!answerEl) return;
-      if (m.type === 'thumb' && thumbEl) {
-        thumbEl.innerHTML = '<img src="' + m.dataUrl + '" alt="Area yang dipotret">';
-      } else if (m.type === 'chunk') {
-        raw += m.text;
-        lastRaw = raw;
-        answerEl.innerHTML = md(raw);
-      } else if (m.type === 'done') {
-        answering = false;
-        if (go) go.disabled = false;
-        if (!raw.trim()) {
-          answerEl.innerHTML = '<div class="jerr">Tidak ada jawaban dari provider. Untuk mode screenshot, pastikan provider mendukung gambar (coba Gemini atau OpenAI, bukan 9Router). Lalu coba lagi.</div>';
-        } else {
-          showActions();
-        }
-        try { port.disconnect(); } catch (e) {}
-        port = null;
-      } else if (m.type === 'error') {
-        answering = false;
-        if (go) go.disabled = false;
-        answerEl.innerHTML = '<div class="jerr">' + esc(m.message || 'Terjadi kesalahan.') + '</div>';
-        try { port.disconnect(); } catch (e) {}
-        port = null;
-      }
-    });
-    if (panelMode === 'image' && pendingRect) {
-      port.postMessage({ type: 'ask-image', rect: pendingRect, dpr: window.devicePixelRatio || 1, question: question || '' });
-    } else {
-      port.postMessage({ type: 'ask', text: currentText, question: question || '' });
+  function getSelectionInfo() {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return null;
+    const raw = sel.toString();
+    if (!raw || raw.trim().length < MIN_SEL) return null; /* trim hanya untuk validasi */
+    const node = sel.anchorNode;
+    if (node && inPasswordField(node)) return null;
+    const range = sel.getRangeAt(0);
+    const rect = range.getBoundingClientRect();
+    /* deteksi kode: ancestor pre/code atau class language-* */
+    let isCode = false, language = '';
+    let n = node && node.parentNode;
+    let depth = 0;
+    while (n && n !== document.body && depth < 6) {
+      const tag = n.tagName;
+      if (tag === 'PRE' || tag === 'CODE') { isCode = true; }
+      const cls = (n.className && typeof n.className === 'string') ? n.className : '';
+      const m = /language-([\w+-]+)/.exec(cls);
+      if (m) { isCode = true; language = m[1]; }
+      n = n.parentNode; depth++;
     }
+    return { raw: raw, isCode: isCode, language: language, rect: rect };
   }
 
-  /* ---------- event halaman ---------- */
+  function showQBtn(x, y) {
+    ensureHost();
+    hideQBtn();
+    qBtn = el('button', 'jbtn', '?');
+    qBtn.title = 'Tanya Jawab';
+    qBtn.setAttribute('aria-label', 'Tanya Jawab tentang seleksi');
+    qBtn.style.left = Math.min(x, window.innerWidth - 44) + 'px';
+    qBtn.style.top = Math.max(4, y - 44) + 'px';
+    qBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+    qBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const info = getSelectionInfo();
+      if (!info) { hideQBtn(); return; }
+      startTextDraft(info);
+    });
+    shadow.appendChild(qBtn);
+  }
 
-  /* Event target dari Shadow DOM ter-retarget ke host, jadi host.contains() cukup. */
+  function hideQBtn() {
+    if (qBtn) { qBtn.remove(); qBtn = null; }
+  }
+
   document.addEventListener('mouseup', (e) => {
+    if (captureSession) return;
     if (host && host.contains(e.target)) return;
     setTimeout(() => {
-      const sel = window.getSelection();
-      const text = sel ? sel.toString().trim() : '';
-      if (text.length >= 3) {
-        currentText = text;
-        try {
-          const r = sel.getRangeAt(0).getBoundingClientRect();
-          showBtn(r.right + 6, r.bottom + 6);
-        } catch (err) {
-          showBtn(e.clientX + 6, e.clientY + 6);
-        }
+      if (captureSession || panel) return;
+      const info = getSelectionInfo();
+      if (info && info.rect) {
+        showQBtn(info.rect.right, info.rect.top);
       } else {
-        hideBtn();
+        hideQBtn();
       }
     }, 10);
   });
 
   document.addEventListener('mousedown', (e) => {
     if (host && host.contains(e.target)) return;
-    hidePanel();
+    hideQBtn();
   });
+
+  document.addEventListener('keyup', (e) => {
+    if (captureSession || panel) return;
+    if (e.key === 'Shift' || e.key.startsWith('Arrow')) {
+      const info = getSelectionInfo();
+      if (info && info.rect) showQBtn(info.rect.right, info.rect.top);
+    }
+  });
+
+  /* ============ draft teks ============ */
+
+  function startTextDraft(info) {
+    hideQBtn();
+    discardDraft();
+    draft = {
+      kind: 'text',
+      text: info.raw, /* mentah: spasi/tab/newline dipertahankan */
+      isCode: info.isCode,
+      language: info.language,
+      sourceUrl: location.href,
+      sourceTitle: document.title
+    };
+    currentAction = 'explain';
+    openPanel('text', info.rect);
+  }
+
+  /* ============ capture mode ============ */
+
+  function enterCaptureMode() {
+    if (captureSession) return; /* idempotent */
+    hideQBtn();
+    closePanel(); /* draft baru: buang draft lama secara eksplisit */
+    ensureHost();
+    const overlay = el('div', 'jcap');
+    const rectEl = el('div', 'jcap-rect');
+    rectEl.style.display = 'none';
+    const hint = el('div', 'jcap-hint', 'Seret area yang ingin dipotret. ESC untuk batal.');
+    shadow.appendChild(overlay);
+    shadow.appendChild(rectEl);
+    shadow.appendChild(hint);
+    const session = {
+      overlay: overlay, rectEl: rectEl, hint: hint,
+      startX: 0, startY: 0, dragging: false, cancelled: false
+    };
+    captureSession = session;
+
+    const onMoveHint = (e) => {
+      hint.style.left = (e.clientX + 14) + 'px';
+      hint.style.top = (e.clientY + 14) + 'px';
+    };
+    const onDown = (e) => {
+      if (session.cancelled) return;
+      session.dragging = true;
+      session.startX = e.clientX; session.startY = e.clientY;
+    };
+    const onMove = (e) => {
+      onMoveHint(e);
+      if (!session.dragging || session.cancelled) return;
+      const x = Math.min(e.clientX, session.startX);
+      const y = Math.min(e.clientY, session.startY);
+      const w = Math.abs(e.clientX - session.startX);
+      const h = Math.abs(e.clientY - session.startY);
+      rectEl.style.display = 'block';
+      rectEl.style.left = x + 'px'; rectEl.style.top = y + 'px';
+      rectEl.style.width = w + 'px'; rectEl.style.height = h + 'px';
+      session.rect = { x: x, y: y, w: w, h: h };
+    };
+    const onUp = (e) => {
+      if (session.cancelled || !session.dragging) { cleanupCapture(); return; }
+      const r = session.rect;
+      cleanupCapture();
+      if (r && r.w >= 8 && r.h >= 8) {
+        finishCapture(r);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        session.cancelled = true;
+        cleanupCapture();
+        toast('Potret dibatalkan.');
+      }
+    };
+    session.listeners = [
+      [overlay, 'mousedown', onDown],
+      [document, 'mousemove', onMove],
+      [document, 'mousemove', onMoveHint],
+      [document, 'mouseup', onUp],
+      [document, 'keydown', onKey]
+    ];
+    for (const [t, ev, fn] of session.listeners) t.addEventListener(ev, fn);
+  }
+
+  /* cleanup idempotent: lepas SEMUA listener, pulihkan, tandai batal */
+  function cleanupCapture() {
+    const s = captureSession;
+    captureSession = null;
+    if (!s) return;
+    if (s.listeners) {
+      for (const [t, ev, fn] of s.listeners) {
+        try { t.removeEventListener(ev, fn); } catch (e) {}
+      }
+    }
+    try { s.overlay.remove(); } catch (e) {}
+    try { s.rectEl.remove(); } catch (e) {}
+    try { s.hint.remove(); } catch (e) {}
+  }
+
+  const paintSync = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+  async function finishCapture(rect) {
+    const metrics = {
+      scrollX: window.scrollX, scrollY: window.scrollY,
+      innerWidth: window.innerWidth, innerHeight: window.innerHeight,
+      dpr: window.devicePixelRatio || 1
+    };
+    /* Sembunyikan seluruh UI Jawab agar tidak ikut terpotret, sinkron dengan paint. */
+    const prevDisplay = host.style.display;
+    host.style.display = 'none';
+    await paintSync();
+    let res;
+    try {
+      res = await bg({ type: 'capture-region', rect: rect, metrics: metrics });
+    } catch (e) {
+      res = { ok: false, error: 'Gagal menghubungi extension: ' + e.message };
+    }
+    host.style.display = prevDisplay;
+    if (!res || !res.ok) {
+      draft = { kind: 'image', imageId: null, error: (res && res.error) || 'Gagal memotret.' };
+      openPanel('image', rect);
+      return;
+    }
+    /* Validasi metrik sesudah capture: scroll/zoom/resize membatalkan. */
+    const now = {
+      scrollX: window.scrollX, scrollY: window.scrollY,
+      innerWidth: window.innerWidth, innerHeight: window.innerHeight,
+      dpr: window.devicePixelRatio || 1
+    };
+    const changed = ['scrollX', 'scrollY', 'innerWidth', 'innerHeight', 'dpr']
+      .some((k) => now[k] !== metrics[k]);
+    if (changed) {
+      bg({ type: 'delete-draft', id: res.id }).catch(() => {});
+      draft = { kind: 'image', imageId: null, error: 'Halaman berubah (scroll/zoom/resize) saat memotret. Ulangi potret.' };
+      openPanel('image', rect);
+      return;
+    }
+    draft = {
+      kind: 'image',
+      imageId: res.id,
+      thumb: res.thumb,
+      title: '',
+      sourceUrl: location.href,
+      sourceTitle: document.title
+    };
+    currentAction = 'explain';
+    openPanel('image', rect);
+  }
+
+  /* ============ panel ============ */
+
+  function hidePanel() {
+    /* hanya cleanup UI; draft TIDAK disentuh */
+    if (panel) { panel.remove(); panel = null; }
+    if (port) {
+      expectDisconnect = true;
+      try { port.disconnect(); } catch (e) {}
+      port = null;
+    }
+    answering = false;
+    currentRequestId = null;
+    lastRaw = '';
+  }
+
+  function discardDraft() { draft = null; }
+
+  function closePanel() {
+    /* ✕ / ESC: tutup UI dan buang draft memori (draft gambar sudah aman di IDB) */
+    if (draft && draft.kind === 'image' && draft.imageId && !draft.savedOnce) {
+      /* biarkan sebagai draft di library; cleanup TTL yang menghapus */
+    }
+    hidePanel();
+    discardDraft();
+  }
+
+  function placePanel(panelEl, anchorRect) {
+    let x = window.innerWidth - 364;
+    let y = 80;
+    if (anchorRect) {
+      x = Math.min(anchorRect.left, window.innerWidth - 364);
+      y = Math.min(Math.max(8, anchorRect.bottom + 8), window.innerHeight - 200);
+      if (x < 8) x = 8;
+    }
+    panelEl.style.left = Math.max(8, x) + 'px';
+    panelEl.style.top = Math.max(8, y) + 'px';
+  }
+
+  function openPanel(mode, anchorRect) {
+    hidePanel(); /* UI lama dihancurkan; draft tetap milik pemanggil */
+    ensureHost();
+    panel = el('div', 'jpanel');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', mode === 'image' ? 'Jawab - tangkapan layar' : 'Jawab - seleksi teks');
+    const head = el('div', 'jhead',
+      '<span>' + (mode === 'image' ? 'Jawab - tangkapan layar' : 'Jawab - seleksi') + '</span>');
+    const x = el('button', 'jx', '&times;');
+    x.setAttribute('aria-label', 'Tutup');
+    x.addEventListener('click', () => closePanel());
+    head.appendChild(x);
+    panel.appendChild(head);
+    const body = el('div', 'jbody');
+    panel.appendChild(body);
+    if (mode === 'image') buildImageBody(body);
+    else buildTextBody(body);
+    shadow.appendChild(panel);
+    placePanel(panel, anchorRect);
+    const input = body.querySelector('.jinput');
+    if (input) input.focus();
+  }
+
+  function answerEls(body) {
+    const ans = el('div', 'jans');
+    ans.setAttribute('aria-live', 'polite');
+    body.appendChild(ans);
+    const row = el('div', 'jrow');
+    const stop = el('button', 'jbtn2', 'Stop');
+    stop.style.display = 'none';
+    stop.setAttribute('aria-label', 'Hentikan request');
+    stop.addEventListener('click', () => stopAsk('dibatalkan pengguna'));
+    const copy = el('button', 'jbtn2', 'Salin jawaban');
+    copy.style.display = 'none';
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(lastRaw);
+        copy.textContent = 'Tersalin!';
+        setTimeout(() => { copy.textContent = 'Salin jawaban'; }, 1500);
+      } catch (e) { toast('Gagal menyalin.'); }
+    });
+    row.appendChild(stop);
+    row.appendChild(copy);
+    body.appendChild(row);
+    return { ans: ans, stop: stop, copy: copy };
+  }
+
+  /* ---- body teks ---- */
+
+  function buildTextBody(body) {
+    const prev = el('pre', 'jprev', esc(draft.text));
+    body.appendChild(prev);
+
+    const typeRow = el('div', 'jrow');
+    const tBtn = el('button', 'jbtn2' + (draft.isCode ? '' : ' on'), 'Teks');
+    const cBtn = el('button', 'jbtn2' + (draft.isCode ? ' on' : ''), 'Kode');
+    const lang = el('input', 'jinput', '');
+    lang.placeholder = 'bahasa (cth: js, python)';
+    lang.value = draft.language || '';
+    lang.style.display = draft.isCode ? '' : 'none';
+    lang.style.marginBottom = '0';
+    lang.style.width = '140px';
+    tBtn.addEventListener('click', () => {
+      draft.isCode = false; tBtn.classList.add('on'); cBtn.classList.remove('on'); lang.style.display = 'none';
+    });
+    cBtn.addEventListener('click', () => {
+      draft.isCode = true; cBtn.classList.add('on'); tBtn.classList.remove('on'); lang.style.display = '';
+    });
+    lang.addEventListener('input', () => { draft.language = lang.value; });
+    typeRow.appendChild(tBtn); typeRow.appendChild(cBtn); typeRow.appendChild(lang);
+    body.appendChild(typeRow);
+
+    const row = el('div', 'jrow');
+    const save = el('button', 'jbtn2', 'Simpan');
+    const copy = el('button', 'jbtn2', 'Salin');
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      try {
+        const r = await bg({
+          type: 'save-text-snippet',
+          snippet: {
+            text: draft.text, isCode: draft.isCode, language: draft.language,
+            title: (draft.isCode ? 'Kode: ' : '') + draft.text.slice(0, 60).replace(/\s+/g, ' '),
+            sourceUrl: draft.sourceUrl, sourceTitle: draft.sourceTitle
+          }
+        });
+        if (r && r.ok) toast('Tersimpan di Library.');
+        else toast('Gagal menyimpan: ' + ((r && r.error) || ''));
+      } catch (e) { toast('Gagal menyimpan: ' + e.message); }
+      save.disabled = false;
+    });
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(draft.text); toast('Tersalin.'); }
+      catch (e) { toast('Gagal menyalin.'); }
+    });
+    row.appendChild(save); row.appendChild(copy);
+    body.appendChild(row);
+
+    const sec = el('div', 'jsec', 'Tanya AI (tidak otomatis)');
+    body.appendChild(sec);
+    const chips = el('div', 'jrow');
+    const actions = [['explain', 'Jelaskan'], ['summarize', 'Ringkas'], ['translate', 'Terjemahkan']];
+    const chipBtns = {};
+    for (const [key, label] of actions) {
+      const b = el('button', 'jbtn2' + (key === currentAction ? ' on' : ''), label);
+      b.addEventListener('click', () => {
+        currentAction = key;
+        for (const k of Object.keys(chipBtns)) chipBtns[k].classList.toggle('on', k === key);
+      });
+      chipBtns[key] = b;
+      chips.appendChild(b);
+    }
+    body.appendChild(chips);
+    const q = el('input', 'jinput', '');
+    q.placeholder = 'Pertanyaan (opsional), Enter untuk kirim';
+    q.setAttribute('aria-label', 'Pertanyaan tambahan');
+    body.appendChild(q);
+    const go = el('button', 'jbtn2', 'Tanya AI');
+    go.addEventListener('click', () => startAsk({ question: q.value, action: currentAction }));
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') startAsk({ question: q.value, action: currentAction }); });
+    body.appendChild(go);
+
+    const a = answerEls(body);
+    body._jawab = a;
+  }
+
+  /* ---- body gambar ---- */
+
+  function buildImageBody(body) {
+    if (draft.error || !draft.imageId) {
+      const err = el('div', 'jerr', esc(draft.error || 'Gambar tidak valid.'));
+      body.appendChild(err);
+      const row = el('div', 'jrow');
+      const re = el('button', 'jbtn2', 'Potret Lagi');
+      re.addEventListener('click', () => { closePanel(); enterCaptureMode(); });
+      row.appendChild(re);
+      body.appendChild(row);
+      return;
+    }
+    const title = el('input', 'jinput', '');
+    title.placeholder = 'Judul (opsional)';
+    title.value = draft.title || '';
+    title.setAttribute('aria-label', 'Judul gambar');
+    title.addEventListener('input', () => { draft.title = title.value; });
+    body.appendChild(title);
+
+    const img = el('img', 'jthumb', '');
+    img.src = draft.thumb;
+    img.alt = 'Preview potret area';
+    body.appendChild(img);
+
+    const row = el('div', 'jrow');
+    const save = el('button', 'jbtn2', 'Simpan');
+    const dl = el('button', 'jbtn2', 'Unduh');
+    const re = el('button', 'jbtn2', 'Potret Lagi');
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      try {
+        const r = await bg({ type: 'finalize-image-snippet', id: draft.imageId, title: draft.title });
+        if (r && r.ok) { draft.savedOnce = true; toast('Tersimpan di Library.'); }
+        else toast('Gagal menyimpan: ' + ((r && r.error) || ''));
+      } catch (e) { toast('Gagal menyimpan: ' + e.message); }
+      save.disabled = false;
+    });
+    dl.addEventListener('click', async () => {
+      try {
+        const r = await bg({ type: 'download-image', id: draft.imageId });
+        if (r && r.ok) toast('Mengunduh...');
+        else toast('Gagal mengunduh: ' + ((r && r.error) || ''));
+      } catch (e) { toast('Gagal mengunduh: ' + e.message); }
+    });
+    re.addEventListener('click', () => { closePanel(); enterCaptureMode(); });
+    row.appendChild(save); row.appendChild(dl); row.appendChild(re);
+    body.appendChild(row);
+
+    const sec = el('div', 'jsec', 'Proses dengan AI (gambar yang sama dipakai ulang)');
+    body.appendChild(sec);
+    const presets = el('div', 'jrow');
+    const defs = [
+      ['explain', 'Jelaskan'], ['summarize', 'Ringkas'], ['translate', 'Terjemahkan'],
+      ['extract', 'Ekstrak Teks'], ['answer', 'Jawab Soal']
+    ];
+    for (const [key, label] of defs) {
+      const b = el('button', 'jbtn2', label);
+      b.addEventListener('click', () => startAsk({ question: q.value, action: key }));
+      presets.appendChild(b);
+    }
+    body.appendChild(presets);
+    const q = el('input', 'jinput', '');
+    q.placeholder = 'Pertanyaan custom (opsional)';
+    q.setAttribute('aria-label', 'Pertanyaan custom');
+    body.appendChild(q);
+    const go = el('button', 'jbtn2', 'Proses');
+    go.addEventListener('click', () => {
+      if (!q.value.trim()) { toast('Isi pertanyaan custom dulu, atau pakai preset di atas.'); return; }
+      startAsk({ question: q.value, action: 'custom' });
+    });
+    body.appendChild(go);
+
+    const a = answerEls(body);
+    body._jawab = a;
+  }
+
+  /* ============ port client: requestId, stop, stale-guard ============ */
+
+  function ensurePort() {
+    if (port) return;
+    port = chrome.runtime.connect({ name: 'jawab-stream' });
+    port.onMessage.addListener(onPortMessage);
+    port.onDisconnect.addListener(() => {
+      const wasAnswering = answering;
+      const rid = currentRequestId;
+      port = null;
+      answering = false;
+      currentRequestId = null;
+      if (wasAnswering && !expectDisconnect && rid) {
+        const a = panel && panel.querySelector('.jbody')._jawab;
+        if (a) {
+          a.stop.style.display = 'none';
+          const err = el('div', 'jerr', 'Koneksi ke extension terputus. ' +
+            (lastRaw ? 'Sebagian jawaban di atas mungkin tidak lengkap.' : 'Tidak ada jawaban yang diterima.'));
+          a.ans.after(err);
+          if (lastRaw) a.copy.style.display = '';
+        }
+      }
+      expectDisconnect = false;
+    });
+  }
+
+  function onPortMessage(m) {
+    if (!m || m.requestId !== currentRequestId) return; /* abaikan respons basi */
+    const body = panel && panel.querySelector('.jbody');
+    const a = body && body._jawab;
+    if (!a) return;
+    if (m.type === 'chunk') {
+      lastRaw += m.text;
+      a.ans.innerHTML = md(lastRaw);
+    } else if (m.type === 'done') {
+      lastMeta = m.meta || null;
+      finishAnswer(a, false);
+    } else if (m.type === 'incomplete') {
+      lastRaw += '\n\n[Jawaban terputus sebelum selesai.]';
+      a.ans.innerHTML = md(lastRaw);
+      finishAnswer(a, true);
+    } else if (m.type === 'error') {
+      answering = false;
+      a.stop.style.display = 'none';
+      const err = el('div', 'jerr', esc(m.message || 'Terjadi kesalahan.'));
+      if (lastRaw) {
+        /* simpan parsial sebagai parsial: jawaban tetap tampil + tombol salin */
+        a.ans.after(err);
+        a.copy.style.display = '';
+      } else {
+        a.ans.innerHTML = '';
+        a.ans.after(err);
+      }
+      expectDisconnect = true;
+      try { port.disconnect(); } catch (e) {}
+      port = null;
+      currentRequestId = null;
+    }
+  }
+
+  function finishAnswer(a, wasIncomplete) {
+    answering = false;
+    a.stop.style.display = 'none';
+    if (!lastRaw.trim()) {
+      a.ans.innerHTML = '';
+      const err = el('div', 'jerr',
+        'Tidak ada jawaban dari provider. Untuk gambar, pastikan provider mendukung vision (coba Gemini/OpenAI/Anthropic).');
+      a.ans.after(err);
+    } else {
+      a.copy.style.display = '';
+    }
+    expectDisconnect = true;
+    try { port.disconnect(); } catch (e) {}
+    port = null;
+    currentRequestId = null;
+  }
+
+  function startAsk(opts) {
+    if (answering || !draft) return;
+    if (draft.kind === 'image' && !draft.imageId) {
+      toast('Gambar tidak valid. Potret lagi.');
+      return;
+    }
+    const body = panel && panel.querySelector('.jbody');
+    const a = body && body._jawab;
+    if (!a) return;
+    answering = true;
+    lastRaw = '';
+    lastMeta = null;
+    a.ans.innerHTML = '';
+    a.copy.style.display = 'none';
+    const loading = el('div', 'jload', 'Memproses... (Gemini: respons penuh, tanpa streaming)');
+    a.ans.after(loading);
+    a.stop.style.display = '';
+    const requestId = 'r-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36);
+    currentRequestId = requestId;
+    ensurePort();
+    const payload = {
+      type: 'ask',
+      requestId: requestId,
+      question: opts.question || '',
+      action: opts.action || 'explain',
+      draft: draft.kind === 'text'
+        ? { kind: 'text', text: draft.text, isCode: draft.isCode, language: draft.language }
+        : { kind: 'image', imageId: draft.imageId }
+    };
+    try {
+      port.postMessage(payload);
+    } catch (e) {
+      loading.remove();
+      answering = false;
+      currentRequestId = null;
+      a.stop.style.display = 'none';
+      toast('Gagal menghubungi extension.');
+      return;
+    }
+    /* hapus indikator loading saat konten jawaban pertama muncul */
+    const obs = new MutationObserver(() => {
+      if (a.ans.innerHTML) { loading.remove(); obs.disconnect(); }
+    });
+    obs.observe(a.ans, { childList: true });
+    setTimeout(() => { loading.remove(); obs.disconnect(); }, 120000);
+  }
+
+  function stopAsk(reason) {
+    if (!answering || !currentRequestId) return;
+    try { if (port) port.postMessage({ type: 'stop', requestId: currentRequestId }); } catch (e) {}
+    const body = panel && panel.querySelector('.jbody');
+    const a = body && body._jawab;
+    answering = false;
+    if (a) {
+      a.stop.style.display = 'none';
+      const n = el('div', 'jnote', 'Dihentikan' + (reason ? ': ' + esc(reason) : '') + '.');
+      a.ans.after(n);
+      if (lastRaw.trim()) a.copy.style.display = '';
+    }
+    expectDisconnect = true;
+    try { if (port) port.disconnect(); } catch (e) {}
+    port = null;
+    currentRequestId = null;
+  }
+
+  /* ============ keyboard global ============ */
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { hidePanel(); hideBtn(); }
+    if (e.key !== 'Escape') return;
+    if (captureSession) return; /* ditangani listener capture sendiri */
+    if (panel) {
+      if (answering) stopAsk('dibatalkan');
+      closePanel();
+      const sel = window.getSelection();
+      if (sel) sel.removeAllRanges();
+      hideQBtn();
+    } else {
+      hideQBtn();
+    }
   });
 
-  document.addEventListener('scroll', () => hideBtn(), true);
+  /* pesan dari background (ikon toolbar / shortcut) */
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg && msg.type === 'jawab-enter-capture') {
+      enterCaptureMode();
+    }
+  });
+
+  /* ============ init ============ */
 
   initScissors();
 })();

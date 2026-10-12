@@ -56,27 +56,32 @@
   input:focus,textarea:focus{border-color:var(--accent);}
   textarea{min-height:96px;resize:vertical;}
   .hint{font-size:11.5px;color:var(--muted);margin-top:4px;}
+  .httpwarn{display:none;background:var(--warn-bg);border:1px solid var(--warn-border);
+    border-radius:10px;padding:10px 14px;font-size:12.5px;margin-top:10px;}
+  .httpwarn.show{display:block;}
   .actions{display:flex;gap:10px;align-items:center;margin-top:18px;flex-wrap:wrap;}
   #save{background:var(--accent);color:#fff;border:none;border-radius:12px;padding:11px 30px;
     font-size:14px;font-weight:700;cursor:pointer;}
   #save:hover{filter:brightness(.93);}
-  #test{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:12px;
+  #test,#testVision{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:12px;
     padding:11px 20px;font-size:14px;font-weight:600;cursor:pointer;}
-  #test:hover{border-color:var(--accent);}
-  #test:disabled{opacity:.55;cursor:default;}
+  #test:hover,#testVision:hover{border-color:var(--accent);}
+  #test:disabled,#testVision:disabled{opacity:.55;cursor:default;}
   .status{font-size:13px;font-weight:600;}
   .status.ok{color:var(--ok);}
   .status.err{color:var(--err);}
   #testResult{font-size:12.5px;margin-top:10px;padding:10px 14px;border-radius:10px;display:none;}
   #testResult.ok{display:block;background:var(--ok-bg);color:var(--ok);}
   #testResult.err{display:block;background:var(--err-bg);color:var(--err);}
+  .links{margin-top:24px;font-size:13px;}
+  .links a{color:var(--accent);}
   footer{margin-top:36px;font-size:12px;color:var(--muted);text-align:center;}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <img src="icons/icon128.png" alt="Logo Jawab" onerror="this.style.display='none'">
+    <img id="logo" src="icons/icon128.png" alt="Logo Jawab">
     <div>
       <h1>Jawab</h1>
       <p class="sub" style="margin:0">AI Snippet Answer — pengaturan provider</p>
@@ -86,27 +91,27 @@
   <div class="note">
     Catatan jujur: tidak ada "login dengan akun ChatGPT / Claude / Gemini" yang resmi untuk extension pihak ketiga.
     Yang dipakai adalah <b>API key resmi</b> masing-masing provider, atau <b>endpoint custom</b> milikmu sendiri (misalnya 9Router).
-    Semua key tersimpan lokal di browser ini saja.
+    Semua key tersimpan lokal di browser ini saja (bukan encrypted vault — siapa pun yang memegang laptop bisa membacanya).
   </div>
 
   <h2>1. Pilih provider</h2>
   <div class="grid">
-    <div class="prov" data-p="custom">
+    <div class="prov" data-p="custom" role="button" tabindex="0">
       <div class="check"></div>
       <h3>Custom <span class="badge b-own">milik sendiri</span></h3>
-      <p>Endpoint OpenAI-compatible apa pun. Misalnya 9Router di VPS-mu. Mode potret area butuh model yang mendukung gambar (vision).</p>
+      <p>Endpoint OpenAI-compatible apa pun. Mode potret area butuh model yang mendukung gambar (vision).</p>
     </div>
-    <div class="prov" data-p="gemini">
+    <div class="prov" data-p="gemini" role="button" tabindex="0">
       <div class="check"></div>
       <h3>Google Gemini <span class="badge b-free">ada free tier</span></h3>
       <p>API key gratis dari Google AI Studio.</p>
     </div>
-    <div class="prov" data-p="openai">
+    <div class="prov" data-p="openai" role="button" tabindex="0">
       <div class="check"></div>
       <h3>OpenAI <span class="badge b-pay">bayar</span></h3>
       <p>API key dari platform.openai.com.</p>
     </div>
-    <div class="prov" data-p="anthropic">
+    <div class="prov" data-p="anthropic" role="button" tabindex="0">
       <div class="check"></div>
       <h3>Anthropic Claude <span class="badge b-pay">bayar</span></h3>
       <p>API key dari console.anthropic.com.</p>
@@ -125,13 +130,26 @@
 
   <div class="actions">
     <button id="save">Simpan</button>
-    <button id="test">Tes koneksi</button>
+    <button id="test">Tes koneksi (teks)</button>
+    <button id="testVision">Tes vision (gambar)</button>
     <span class="status" id="status"></span>
   </div>
+  <div class="hint" style="margin-top:8px">Tes memakai API sungguhan dan bisa kena biaya/kuota. "Tes koneksi" hanya membuktikan teks; "Tes vision" membuktikan model bisa membaca gambar.</div>
   <div id="testResult"></div>
 
-  <footer>Jawab v0.1.0 — seleksi teks, klik "?", jawaban mengalir di popup.</footer>
+  <h2>4. Pintasan</h2>
+  <div class="fields">
+    <div class="hint">Potret area: klik ikon Jawab di toolbar, klik tombol gunting di halaman, atau shortcut keyboard.</div>
+    <div class="hint">Buka Library: shortcut keyboard. Atur/ubah shortcut di <b>chrome://extensions/shortcuts</b> (Chrome memilih default bila konflik).</div>
+  </div>
+
+  <div class="links">
+    <a href="library.html" id="openLibrary">Buka Library Jawab</a>
+  </div>
+
+  <footer id="footer">Jawab</footer>
 </div>
+<script src="defaults.js"></script>
 <script src="options.js"></script>
 </body>
 </html>
