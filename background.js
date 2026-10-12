@@ -34,16 +34,33 @@ function buildUserMessage(text, question) {
 
 function visionPrompt(question) {
   const q = (question || '').trim();
-  let p = 'Gambar berikut berisi soal atau teks. Baca dengan teliti lalu jawab dengan ringkas, langsung ke inti, dalam Bahasa Indonesia.';
-  if (q) p += ' Pertanyaan tambahan: ' + q;
+  let p = 'Gambar berikut berisi soal atau teks. Baca dengan teliti.\n' +
+    'Jawab dalam Bahasa Indonesia dengan format ini untuk setiap nomor soal:\n' +
+    '1.\nPenjelasan: [penjelasan singkat cara menjawab]\nJawaban: [jawaban akhir yang tegas dan langsung]\n\n' +
+    'Jangan bertele-tele. Jika ada beberapa soal, jawab semuanya berurutan.';
+  if (q) p += '\nPertanyaan tambahan: ' + q;
   return p;
+}
+
+/* fetch dengan timeout agar tidak menggantung selamanya */
+async function fetchT(url, opts, ms) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms || 60000);
+  try {
+    return await fetch(url, Object.assign({}, opts, { signal: c.signal }));
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('Permintaan timeout (60 detik). Periksa koneksi atau ganti provider.');
+    throw e;
+  } finally {
+    clearTimeout(t);
+  }
 }
 
 /* Client generik untuk API yang kompatibel OpenAI (OpenAI resmi + custom/9Router).
    Streaming via Server-Sent Events. */
 async function streamOpenAICompatible({ url, apiKey, model, messages, onToken }) {
   const endpoint = url.replace(/\/+$/, '') + '/chat/completions';
-  const res = await fetch(endpoint, {
+  const res = await fetchT(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -79,7 +96,7 @@ async function streamOpenAICompatible({ url, apiKey, model, messages, onToken })
 /* Anthropic Messages API, streaming SSE.
    Header anthropic-dangerous-direct-browser-access wajib untuk request dari browser. */
 async function streamAnthropic({ apiKey, model, system, messages, onToken }) {
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
+  const res = await fetchT('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -119,7 +136,7 @@ async function streamAnthropic({ apiKey, model, system, messages, onToken }) {
 async function askGemini({ apiKey, model, system, contents, onToken }) {
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/'
     + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
-  const res = await fetch(url, {
+  const res = await fetchT(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -190,7 +207,10 @@ async function runText(cfg, msg, onToken) {
 }
 
 async function runImage(cfg, msg, tab, onToken, onThumb) {
-  const shot = await captureRegion(tab.windowId, msg.rect, msg.dpr || 1);
+  const shot = await Promise.race([
+    captureRegion(tab.windowId, msg.rect, msg.dpr || 1),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('Gagal memotret layar: timeout 20 detik.')), 20000))
+  ]);
   onThumb(shot.dataUrl);
   const prompt = visionPrompt(msg.question);
   const imgUrl = 'data:image/jpeg;base64,' + shot.b64;
@@ -272,7 +292,7 @@ chrome.runtime.onConnect.addListener((port) => {
 
 async function probeOpenAICompatible({ url, apiKey, model }) {
   const endpoint = url.replace(/\/+$/, '') + '/chat/completions';
-  const res = await fetch(endpoint, {
+  const res = await fetchT(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
     body: JSON.stringify({
@@ -289,7 +309,7 @@ async function probeOpenAICompatible({ url, apiKey, model }) {
 }
 
 async function probeAnthropic({ apiKey, model }) {
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
+  const res = await fetchT('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

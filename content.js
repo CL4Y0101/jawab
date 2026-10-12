@@ -20,6 +20,7 @@
   let panelMode = 'text'; /* 'text' | 'image' */
   let pendingRect = null;
   let answering = false;
+  let lastRaw = '';
 
   const CSS = `
     .jbtn{pointer-events:auto;position:fixed;width:34px;height:34px;border-radius:50%;
@@ -76,6 +77,10 @@
       background:#1e1b2e;color:#fff;font-size:13px;padding:8px 18px;border-radius:20px;
       font-family:system-ui,sans-serif;white-space:nowrap;}
     .jcap-rect{position:fixed;border:2px solid #818cf8;background:rgba(79,70,229,.12);}
+    .jact{display:flex;gap:8px;padding:0 12px 12px;}
+    .jcopy,.jrecap{border:1px solid #c7d2fe;background:#eef2ff;color:#4338ca;border-radius:20px;
+      padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;}
+    .jcopy:hover,.jrecap:hover{background:#e0e7ff;}
   `;
 
   function ensureHost() {
@@ -287,9 +292,32 @@
     input.focus();
   }
 
+  /* Tombol aksi ala QuestionAI: salin jawaban + potret lagi */
+  function showActions() {
+    if (!panel || panel.querySelector('.jact')) return;
+    const div = document.createElement('div');
+    div.className = 'jact';
+    div.innerHTML = '<button class="jcopy">Salin jawaban</button>' +
+      (panelMode === 'image' ? '<button class="jrecap">Potret lagi</button>' : '');
+    panel.appendChild(div);
+    const cp = div.querySelector('.jcopy');
+    cp.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(lastRaw);
+        cp.textContent = 'Tersalin!';
+        setTimeout(() => { cp.textContent = 'Salin jawaban'; }, 1500);
+      } catch (e) {
+        cp.textContent = 'Gagal menyalin';
+      }
+    });
+    const rc = div.querySelector('.jrecap');
+    if (rc) rc.addEventListener('click', () => { hidePanel(); enterCaptureMode(); });
+  }
+
   function doAsk(question) {
     if (answering || !panel) return;
     answering = true;
+    lastRaw = '';
     const go = panel.querySelector('.jgo');
     if (go) go.disabled = true;
     const loadingText = panelMode === 'image' ? 'Menganalisis gambar' : 'Menjawab';
@@ -302,10 +330,16 @@
         thumbEl.innerHTML = '<img src="' + m.dataUrl + '" alt="Area yang dipotret">';
       } else if (m.type === 'chunk') {
         raw += m.text;
+        lastRaw = raw;
         answerEl.innerHTML = md(raw);
       } else if (m.type === 'done') {
         answering = false;
         if (go) go.disabled = false;
+        if (!raw.trim()) {
+          answerEl.innerHTML = '<div class="jerr">Tidak ada jawaban dari provider. Untuk mode screenshot, pastikan provider mendukung gambar (coba Gemini atau OpenAI, bukan 9Router). Lalu coba lagi.</div>';
+        } else {
+          showActions();
+        }
         try { port.disconnect(); } catch (e) {}
         port = null;
       } else if (m.type === 'error') {
