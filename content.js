@@ -41,7 +41,7 @@
       background:#1b1b26;border:1px solid #2c2c3a;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.5);
       font-family:system-ui,sans-serif;font-size:13px;color:#eceaf4;overflow:hidden;pointer-events:auto;}
     .jhead{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#4f46e5;color:#fff;
-      font-weight:700;font-size:13px;}
+      font-weight:700;font-size:13px;cursor:move;user-select:none;-webkit-user-select:none;}
     .jhead .jx{margin-left:auto;background:none;border:none;color:#fff;font-size:16px;cursor:pointer;
       padding:2px 6px;border-radius:6px;}
     .jhead .jx:hover{background:rgba(255,255,255,.2);}
@@ -482,6 +482,28 @@
     else buildTextBody(body);
     shadow.appendChild(panel);
     placePanel(panel, anchorRect);
+    /* drag panel via header */
+    let px, py, pox, poy, pmoved;
+    head.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest('.jx')) return; /* tombol close */
+      pmoved = false; px = e.clientX; py = e.clientY;
+      const r = panel.getBoundingClientRect(); pox = r.left; poy = r.top;
+      const mm = (ev) => {
+        if (Math.abs(ev.clientX - px) + Math.abs(ev.clientY - py) > 4) pmoved = true;
+        if (pmoved) {
+          panel.style.left = Math.max(0, Math.min(pox + ev.clientX - px, window.innerWidth - 60)) + 'px';
+          panel.style.top = Math.max(0, Math.min(poy + ev.clientY - py, window.innerHeight - 40)) + 'px';
+        }
+      };
+      const mu = () => {
+        document.removeEventListener('mousemove', mm);
+        document.removeEventListener('mouseup', mu);
+      };
+      document.addEventListener('mousemove', mm);
+      document.addEventListener('mouseup', mu);
+      e.preventDefault();
+    });
     const input = body.querySelector('.jinput');
     if (input) input.focus();
   }

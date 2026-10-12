@@ -1,5 +1,9 @@
 # CHANGELOG Jawab
 
+## v0.3.4 — 2026-10-12
+
+- Panel popup (teks & tangkapan layar) bisa di-drag via header-nya. Klik tombol × tetap menutup, tidak ikut drag.
+
 ## v0.3.3 — 2026-10-12
 
 - Dark mode di semua UI: panel popup content script, halaman Pengaturan, dan Library kini selalu gelap (sebelumnya panel popup terang, options/library mengikuti sistem).
