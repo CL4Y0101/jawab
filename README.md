@@ -48,8 +48,11 @@ background.js     - Service worker: menerima request, memanggil provider (stream
 content.js        - Content script: deteksi seleksi, tombol melayang, popup jawaban (Shadow DOM)
 options.html      - Halaman pengaturan
 options.js        - Logika simpan pengaturan + permintaan izin host untuk endpoint custom
-icons/            - Ikon extension (wajah robot joko, 16/48/128)
 ```
+
+Ikon extension (wajah robot joko, `icons/`) tidak di-push ke repo karena GitHub API via MCP tidak mendukung file binary.
+File ikon tersedia di zip rilis / generate lokal dengan:
+`python3 -c` memakai PIL dari `workspace/avatars/avatar-*.webp` (crop wajah + background indigo).
 
 ## Privasi
 
