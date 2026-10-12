@@ -393,7 +393,7 @@
     }
     host.style.display = prevDisplay;
     if (!res || !res.ok) {
-      draft = { kind: 'image', imageId: null, error: (res && res.error) || 'Gagal memotret.' };
+      draft = { kind: 'image', snippetId: null, imageId: null, error: (res && res.error) || 'Gagal memotret.' };
       openPanel('image', rect);
       return;
     }
@@ -407,13 +407,14 @@
       .some((k) => now[k] !== metrics[k]);
     if (changed) {
       bg({ type: 'delete-draft', id: res.id }).catch(() => {});
-      draft = { kind: 'image', imageId: null, error: 'Halaman berubah (scroll/zoom/resize) saat memotret. Ulangi potret.' };
+      draft = { kind: 'image', snippetId: null, imageId: null, error: 'Halaman berubah (scroll/zoom/resize) saat memotret. Ulangi potret.' };
       openPanel('image', rect);
       return;
     }
     draft = {
       kind: 'image',
-      imageId: res.id,
+      snippetId: res.id, /* id snippet (untuk Simpan/Unduh) */
+      imageId: res.blobId, /* id blob (untuk request AI) */
       thumb: res.thumb,
       title: '',
       sourceUrl: location.href,
@@ -619,7 +620,7 @@
     save.addEventListener('click', async () => {
       save.disabled = true;
       try {
-        const r = await bg({ type: 'finalize-image-snippet', id: draft.imageId, title: draft.title });
+        const r = await bg({ type: 'finalize-image-snippet', id: draft.snippetId, title: draft.title });
         if (r && r.ok) { draft.savedOnce = true; toast('Tersimpan di Library.'); }
         else toast('Gagal menyimpan: ' + ((r && r.error) || ''));
       } catch (e) { toast('Gagal menyimpan: ' + e.message); }
@@ -627,7 +628,7 @@
     });
     dl.addEventListener('click', async () => {
       try {
-        const r = await bg({ type: 'download-image', id: draft.imageId });
+        const r = await bg({ type: 'download-image', id: draft.snippetId });
         if (r && r.ok) toast('Mengunduh...');
         else toast('Gagal mengunduh: ' + ((r && r.error) || ''));
       } catch (e) { toast('Gagal mengunduh: ' + e.message); }

@@ -1,5 +1,9 @@
 # CHANGELOG Jawab
 
+## v0.3.2 — 2026-10-12
+
+Perbaiki bug "Gambar tidak ditemukan" saat proses AI setelah potret: `handleCapture` menyimpan blob dengan ID terpisah dari snippet, tapi content script memakai snippet id sebagai `imageId` untuk request AI sehingga `getBlob` selalu gagal. Sekarang response `capture-region` menyertakan `blobId`, dan draft content script menyimpan keduanya (`snippetId` untuk Simpan/Unduh, `imageId`/blobId untuk request AI). Regression test: handoff blobId + ask langsung image (51 test lulus).
+
 ## v0.3.1 — 2026-10-12
 
 Hotfix regresi v0.3.0: `<style>` tidak sengaja di-append ke host (light DOM) sehingga tidak men-style isi shadow root — tombol gunting dan `?` tidak terlihat. Sekarang style kembali di dalam shadow root, host `position:fixed;pointer-events:none`, dan elemen interaktif (`.jbtn`, `.jpanel`, `.jcap`, `.jtoast`) memakai `pointer-events:auto`.

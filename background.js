@@ -559,7 +559,7 @@ async function handleCapture(sender, msg) {
     status: 'draft', createdAt: now, updatedAt: now, aiResults: []
   });
   const thumb = await makeThumbDataUrl(blob, 480);
-  return { id: id, thumb: thumb };
+  return { id: id, blobId: blobId, thumb: thumb };
 }
 
 /* ============ port: streaming AI ============ */
@@ -688,7 +688,7 @@ async function handleOneShot(msg, sender) {
     case 'capture-region': {
       if (!sender.tab) throw new Error('capture hanya dari tab.');
       const r = await handleCapture(sender, msg);
-      return { id: r.id, thumb: r.thumb };
+      return { id: r.id, blobId: r.blobId, thumb: r.thumb };
     }
     case 'ui-pref-get': {
       /* allowlist: hanya posisi tombol, bukan seluruh settings */
