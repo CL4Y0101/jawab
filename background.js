@@ -126,7 +126,11 @@ function sseDispatchOpenAI(eventName, data) {
   let j;
   try { j = JSON.parse(data); } catch (e) { return { parseError: true }; }
   if (j.error) return { error: (j.error.message || 'provider error') };
-  const tok = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+  const ch = j.choices && j.choices[0];
+  /* finish_reason hanya muncul di chunk terakhir (spek OpenAI); beberapa proxy
+     tidak mengirim [DONE], jadi ini terminator alternatif yang sah. */
+  if (ch && ch.finish_reason) return { done: true };
+  const tok = ch && ch.delta && ch.delta.content;
   if (tok) return { token: tok };
   return null;
 }

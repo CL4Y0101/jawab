@@ -151,6 +151,23 @@ async function main() {
     eq('sse-openai token parsial tetap ada', tokens.join(''), 'parsial');
   }
 
+  /* ===== 2b. SSE tanpa [DONE] tapi ada finish_reason -> dianggap selesai, bukan incomplete ===== */
+  {
+    const readSSE = G('readSSE');
+    const dispatch = G('sseDispatchOpenAI');
+    const tokens = [];
+    const chunks = [
+      'data: {"choices":[{"delta":{"content":"Gambar tidak memuat soal."}}]}\n\n',
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+    ];
+    const head = { res: { body: sseBody(chunks) }, ctrl: new AbortController(), done: () => {} };
+    let err = null;
+    try { await readSSE(head, dispatch, (t) => tokens.push(t), { idleMs: 2000 }); }
+    catch (e) { err = e; }
+    ok('sse-openai finish_reason tanpa [DONE] -> tidak incomplete', !err, err && err.message);
+    eq('sse-openai token utuh', tokens.join(''), 'Gambar tidak memuat soal.');
+  }
+
   /* ===== 3. Anthropic: delta ok, error event dipropagasi ===== */
   {
     const readSSE = G('readSSE');

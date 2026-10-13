@@ -1,5 +1,8 @@
 # CHANGELOG Jawab
 
+## v0.3.6 — 2026-10-13
+
+Perbaiki false positive "[Jawaban terputus sebelum selesai.]" pada provider/proxy OpenAI-compatible yang menutup SSE stream tanpa mengirim `data: [DONE]` (mis. 9Router/muse-bridge). Sekarang `finish_reason` non-null pada chunk terakhir juga dihitung sebagai terminator sah sesuai spek OpenAI. Regression test: stream dengan finish_reason tapi tanpa [DONE] tidak lagi incomplete (55 test lulus).
 ## v0.3.5 — 2026-10-13
 
 - Tombol gunting kini "menyamar": gaya gelap semi-transparan yang tidak mencolok di halaman dark mode. Opasitas bisa diatur (20-100%, default 60%) via Settings > Tampilan; arahkan kursor ke tombol untuk melihatnya jelas. Perubahan berlaku langsung tanpa reload tab.
