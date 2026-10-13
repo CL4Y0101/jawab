@@ -32,17 +32,19 @@
   /* ============ css (dark mode) ============ */
   const CSS = `
     .jbtn{position:fixed;z-index:2147483647;width:34px;height:34px;border-radius:50%;
-      border:none;background:#4f46e5;color:#fff;font-size:17px;font-weight:700;cursor:pointer;
+      border:1px solid rgba(255,255,255,.13);background:rgba(22,22,30,.66);color:#d8d8e2;
+      font-size:17px;font-weight:700;cursor:pointer;
       box-shadow:0 2px 10px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;
       font-family:system-ui,sans-serif;pointer-events:auto;}
-    .jbtn:hover{background:#4338ca;}
+    .jbtn:hover{background:rgba(48,48,62,.92);opacity:1 !important;}
     .jcut{width:44px;height:44px;font-size:20px;background:rgba(22,22,30,.66);
       border:1px solid rgba(255,255,255,.13);box-shadow:0 2px 8px rgba(0,0,0,.45);}
-    .jcut:hover{background:#4f46e5;border-color:#4f46e5;opacity:1 !important;}
+    .jcut:hover{background:rgba(48,48,62,.92);border-color:rgba(255,255,255,.25);opacity:1 !important;}
     .jpanel{position:fixed;z-index:2147483647;width:340px;max-width:calc(100vw - 24px);
-      background:rgba(27,27,38,.93);border:1px solid #2c2c3a;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.5);
+      background:rgba(27,27,38,var(--jpanel-alpha,.85));border:1px solid #2c2c3a;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.5);
       font-family:system-ui,sans-serif;font-size:13px;color:#eceaf4;overflow:hidden;pointer-events:auto;}
-    .jhead{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#4f46e5;color:#fff;
+    .jhead{display:flex;align-items:center;gap:8px;padding:10px 12px;background:rgba(18,18,26,.96);color:#d8d8e2;
+      border-bottom:1px solid #2c2c3a;
       font-weight:700;font-size:13px;cursor:move;user-select:none;-webkit-user-select:none;}
     .jhead .jx{margin-left:auto;background:none;border:none;color:#fff;font-size:16px;cursor:pointer;
       padding:2px 6px;border-radius:6px;}
@@ -52,10 +54,10 @@
       overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12px;color:#eceaf4;}
     .jthumb{width:100%;border-radius:8px;margin-bottom:8px;display:block;background:#262633;}
     .jrow{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;}
-    .jbtn2{border:1px solid #4f46e5;background:#232347;color:#a5b4fc;border-radius:18px;
+    .jbtn2{border:1px solid #3a3a4d;background:#1e1e28;color:#b8b8c8;border-radius:18px;
       padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;}
-    .jbtn2:hover{background:#2b2b52;}
-    .jbtn2.on{background:#4f46e5;color:#fff;border-color:#4f46e5;}
+    .jbtn2:hover{background:#2a2a38;}
+    .jbtn2.on{background:#3a3a4d;color:#fff;border-color:#55556a;}
     .jbtn2:disabled{opacity:.5;cursor:default;}
     .jinput{width:100%;box-sizing:border-box;border:1px solid #3a3a4d;border-radius:8px;
       padding:7px 9px;font-size:12px;margin-bottom:8px;font-family:inherit;
@@ -75,7 +77,7 @@
     .jnote{background:#2a2111;border:1px solid #92600a;color:#fcd34d;border-radius:8px;
       padding:8px 10px;font-size:12px;margin-bottom:8px;}
     .jcap{position:fixed;inset:0;z-index:2147483646;cursor:crosshair;background:rgba(0,0,0,.08);pointer-events:auto;}
-    .jcap-rect{position:fixed;border:2px solid #818cf8;background:rgba(79,70,229,.12);z-index:2147483646;}
+    .jcap-rect{position:fixed;border:2px solid rgba(255,255,255,.55);background:rgba(255,255,255,.06);z-index:2147483646;}
     .jcap-hint{position:fixed;z-index:2147483646;background:#111;color:#fff;font-size:12px;
       padding:6px 10px;border-radius:8px;pointer-events:none;font-family:system-ui,sans-serif;}
     .jtoast{position:fixed;z-index:2147483647;bottom:24px;left:50%;transform:translateX(-50%);
@@ -143,9 +145,9 @@
   async function loadBtnPos() {
     try {
       const r = await bg({ type: 'ui-pref-get' });
-      if (r && r.ok) return { left: r.btnLeft, top: r.btnTop, cutOpacity: r.cutOpacity };
+      if (r && r.ok) return { left: r.btnLeft, top: r.btnTop, cutOpacity: r.cutOpacity, panelAlpha: r.panelAlpha };
     } catch (e) {}
-    return { left: null, top: null, cutOpacity: 0.6 };
+    return { left: null, top: null, cutOpacity: 0.6, panelAlpha: 0.85 };
   }
 
   function saveBtnPos(left, top) {
@@ -167,6 +169,8 @@
       if (typeof p.top === 'number') cutBtn.style.top = p.top + 'px';
       else cutBtn.style.bottom = '18px';
       cutBtn.style.opacity = String(p.cutOpacity);
+      /* var CSS menembus shadow DOM, jadi panel ikut transparan */
+      if (host) host.style.setProperty('--jpanel-alpha', String(p.panelAlpha));
     });
     let sx, sy, ox, oy, moved;
     cutBtn.addEventListener('mousedown', (e) => {
@@ -860,13 +864,18 @@
 
   initScissors();
 
-  /* opasitas tombol gunting bisa diubah dari Settings; terapkan langsung tanpa reload tab */
+  /* opasitas tombol gunting & panel bisa diubah dari Settings; terapkan langsung tanpa reload tab */
   try {
     chrome.storage.onChanged.addListener((chg, area) => {
-      if (area !== 'local' || !chg.jawabCutOpacity || !cutBtn) return;
-      let op = Number(chg.jawabCutOpacity.newValue);
-      if (!isFinite(op)) return;
-      cutBtn.style.opacity = String(Math.min(1, Math.max(0.2, op)));
+      if (area !== 'local') return;
+      if (chg.jawabCutOpacity && cutBtn) {
+        let op = Number(chg.jawabCutOpacity.newValue);
+        if (isFinite(op)) cutBtn.style.opacity = String(Math.min(1, Math.max(0.2, op)));
+      }
+      if (chg.jawabPanelOpacity && host) {
+        let pa = Number(chg.jawabPanelOpacity.newValue);
+        if (isFinite(pa)) host.style.setProperty('--jpanel-alpha', String(Math.min(1, Math.max(0.5, pa))));
+      }
     });
   } catch (e) {}
 })();

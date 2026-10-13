@@ -698,15 +698,19 @@ async function handleOneShot(msg, sender) {
       return { id: r.id, blobId: r.blobId, thumb: r.thumb };
     }
     case 'ui-pref-get': {
-      /* allowlist: hanya posisi + opasitas tombol gunting, bukan seluruh settings */
-      const v = await chrome.storage.local.get(['jawabBtnLeft', 'jawabBtnTop', 'jawabCutOpacity']);
+      /* allowlist: hanya posisi + opasitas tombol gunting + opasitas panel, bukan seluruh settings */
+      const v = await chrome.storage.local.get(['jawabBtnLeft', 'jawabBtnTop', 'jawabCutOpacity', 'jawabPanelOpacity']);
       let op = Number(v.jawabCutOpacity);
       if (!isFinite(op)) op = 0.6;
       op = Math.min(1, Math.max(0.2, op));
+      let pa = Number(v.jawabPanelOpacity);
+      if (!isFinite(pa)) pa = 0.85;
+      pa = Math.min(1, Math.max(0.5, pa));
       return {
         btnLeft: (typeof v.jawabBtnLeft === 'number') ? v.jawabBtnLeft : null,
         btnTop: (typeof v.jawabBtnTop === 'number') ? v.jawabBtnTop : null,
-        cutOpacity: op
+        cutOpacity: op,
+        panelAlpha: pa
       };
     }
     case 'ui-pref-set': {
