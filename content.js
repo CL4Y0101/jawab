@@ -36,9 +36,11 @@
       box-shadow:0 2px 10px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;
       font-family:system-ui,sans-serif;pointer-events:auto;}
     .jbtn:hover{background:#4338ca;}
-    .jcut{width:44px;height:44px;font-size:20px;}
+    .jcut{width:44px;height:44px;font-size:20px;background:rgba(22,22,30,.66);
+      border:1px solid rgba(255,255,255,.13);box-shadow:0 2px 8px rgba(0,0,0,.45);}
+    .jcut:hover{background:#4f46e5;border-color:#4f46e5;opacity:1 !important;}
     .jpanel{position:fixed;z-index:2147483647;width:340px;max-width:calc(100vw - 24px);
-      background:#1b1b26;border:1px solid #2c2c3a;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.5);
+      background:rgba(27,27,38,.93);border:1px solid #2c2c3a;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.5);
       font-family:system-ui,sans-serif;font-size:13px;color:#eceaf4;overflow:hidden;pointer-events:auto;}
     .jhead{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#4f46e5;color:#fff;
       font-weight:700;font-size:13px;cursor:move;user-select:none;-webkit-user-select:none;}
@@ -141,9 +143,9 @@
   async function loadBtnPos() {
     try {
       const r = await bg({ type: 'ui-pref-get' });
-      if (r && r.ok) return { left: r.btnLeft, top: r.btnTop };
+      if (r && r.ok) return { left: r.btnLeft, top: r.btnTop, cutOpacity: r.cutOpacity };
     } catch (e) {}
-    return { left: null, top: null };
+    return { left: null, top: null, cutOpacity: 0.6 };
   }
 
   function saveBtnPos(left, top) {
@@ -164,6 +166,7 @@
       else cutBtn.style.right = '18px';
       if (typeof p.top === 'number') cutBtn.style.top = p.top + 'px';
       else cutBtn.style.bottom = '18px';
+      cutBtn.style.opacity = String(p.cutOpacity);
     });
     let sx, sy, ox, oy, moved;
     cutBtn.addEventListener('mousedown', (e) => {
@@ -856,4 +859,14 @@
   /* ============ init ============ */
 
   initScissors();
+
+  /* opasitas tombol gunting bisa diubah dari Settings; terapkan langsung tanpa reload tab */
+  try {
+    chrome.storage.onChanged.addListener((chg, area) => {
+      if (area !== 'local' || !chg.jawabCutOpacity || !cutBtn) return;
+      let op = Number(chg.jawabCutOpacity.newValue);
+      if (!isFinite(op)) return;
+      cutBtn.style.opacity = String(Math.min(1, Math.max(0.2, op)));
+    });
+  } catch (e) {}
 })();

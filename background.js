@@ -329,9 +329,12 @@ function buildImagePrompt(action, question) {
         (q ? '\nCatatan: ' + q : '');
     case 'answer':
       return 'Gambar berikut berisi soal. Baca dengan teliti.\n' +
-        'Jawab dalam Bahasa Indonesia dengan format ini untuk setiap nomor soal:\n' +
-        '1.\nPenjelasan: [penjelasan singkat]\nJawaban: [jawaban akhir yang tegas]\n\n' +
-        'Jangan bertele-tele.' + (q ? '\nPertanyaan tambahan: ' + q : '');
+        'ATURAN KELUARAN (wajib dipatuhi): keluarkan HANYA jawaban akhir. ' +
+        'Tanpa penjelasan, tanpa langkah pengerjaan, tanpa kalimat pembuka atau penutup.\n' +
+        '- Jika soal pilihan ganda: tulis hanya huruf opsinya (contoh: B). ' +
+        'Jika ada beberapa nomor, satu baris per nomor dengan format "1. B".\n' +
+        '- Jika soal esai/isian tanpa opsi: tulis hanya jawaban singkatnya, maksimal 1-2 baris per nomor.\n' +
+        '- Jangan menulis ulang soal.' + (q ? '\nPertanyaan tambahan: ' + q : '');
     case 'explain':
     default:
       return 'Jelaskan isi gambar berikut dalam Bahasa Indonesia dengan ringkas dan jelas.' + (q ? '\nPertanyaan: ' + q : '');
@@ -691,11 +694,15 @@ async function handleOneShot(msg, sender) {
       return { id: r.id, blobId: r.blobId, thumb: r.thumb };
     }
     case 'ui-pref-get': {
-      /* allowlist: hanya posisi tombol, bukan seluruh settings */
-      const v = await chrome.storage.local.get(['jawabBtnLeft', 'jawabBtnTop']);
+      /* allowlist: hanya posisi + opasitas tombol gunting, bukan seluruh settings */
+      const v = await chrome.storage.local.get(['jawabBtnLeft', 'jawabBtnTop', 'jawabCutOpacity']);
+      let op = Number(v.jawabCutOpacity);
+      if (!isFinite(op)) op = 0.6;
+      op = Math.min(1, Math.max(0.2, op));
       return {
         btnLeft: (typeof v.jawabBtnLeft === 'number') ? v.jawabBtnLeft : null,
-        btnTop: (typeof v.jawabBtnTop === 'number') ? v.jawabBtnTop : null
+        btnTop: (typeof v.jawabBtnTop === 'number') ? v.jawabBtnTop : null,
+        cutOpacity: op
       };
     }
     case 'ui-pref-set': {
