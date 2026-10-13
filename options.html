@@ -7,7 +7,7 @@
 <style>
   :root{
     --bg:#111118; --card:#1b1b26; --text:#eceaf4; --muted:#9aa0b4;
-    --border:#2c2c3a; --accent:#818cf8; --accent-soft:#232347; --accent-border:#4f46e5;
+    --border:#2c2c3a; --accent:#c9c9d6; --accent-soft:#26262f; --accent-border:#3a3a4d;
     --ok:#4ade80; --ok-bg:#14281a; --err:#f87171; --err-bg:#2a1414;
     --warn-bg:#2a2111; --warn-border:#92600a;
     color-scheme:dark;
@@ -37,7 +37,7 @@
   .b-own{background:var(--accent-soft);color:var(--accent);}
   .check{position:absolute;top:12px;right:12px;width:20px;height:20px;border-radius:50%;
     border:2px solid var(--border);display:flex;align-items:center;justify-content:center;
-    font-size:12px;color:#fff;}
+    font-size:12px;color:#14141c;}
   .prov.sel .check{background:var(--accent);border-color:var(--accent);}
   .prov.sel .check::after{content:"✓";}
   .fields{background:var(--card);border:1px solid var(--border);border-radius:14px;
@@ -54,7 +54,7 @@
     border-radius:10px;padding:10px 14px;font-size:12.5px;margin-top:10px;}
   .httpwarn.show{display:block;}
   .actions{display:flex;gap:10px;align-items:center;margin-top:18px;flex-wrap:wrap;}
-  #save{background:var(--accent);color:#fff;border:none;border-radius:12px;padding:11px 30px;
+  #save{background:var(--accent);color:#14141c;border:none;border-radius:12px;padding:11px 30px;
     font-size:14px;font-weight:700;cursor:pointer;}
   #save:hover{filter:brightness(.93);}
   #test,#testVision{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:12px;
@@ -142,6 +142,9 @@
     <label for="cutOpacity">Opasitas tombol gunting</label>
     <input type="range" id="cutOpacity" min="20" max="100" step="5" value="60" style="width:100%">
     <div class="hint"><span id="cutOpacityVal">60</span>% — makin kecil makin menyamar di halaman gelap. Arahkan kursor ke tombol untuk melihatnya jelas. Berlaku langsung di tab yang sudah terbuka.</div>
+    <label for="panelOpacity">Opasitas panel popup</label>
+    <input type="range" id="panelOpacity" min="50" max="100" step="5" value="85" style="width:100%">
+    <div class="hint"><span id="panelOpacityVal">85</span>% — panel dibuat sedikit transparan agar menyatu dengan halaman. Berlaku langsung di tab yang sudah terbuka.</div>
   </div>
 
   <div class="links">

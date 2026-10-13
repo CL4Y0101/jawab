@@ -473,7 +473,7 @@ async function stageB() {
   {
     storageData = { provider: 'openai', openaiKey: 'RAHASIA', jawabBtnLeft: 111, jawabBtnTop: 222 };
     const r = await sendOneShot({ type: 'ui-pref-get' }, { id: 'test-ext-id', tab: { id: 5 } });
-    eq('ui-pref-get allowlist', r, { ok: true, btnLeft: 111, btnTop: 222, cutOpacity: 0.6 });
+    eq('ui-pref-get allowlist', r, { ok: true, btnLeft: 111, btnTop: 222, cutOpacity: 0.6, panelAlpha: 0.85 });
     ok('ui-pref tidak membocorkan key', !JSON.stringify(r).includes('RAHASIA'));
     storageData.jawabCutOpacity = 0.85;
     const rOp = await sendOneShot({ type: 'ui-pref-get' }, { id: 'test-ext-id', tab: { id: 5 } });
@@ -481,6 +481,9 @@ async function stageB() {
     storageData.jawabCutOpacity = 5;
     const rClamp = await sendOneShot({ type: 'ui-pref-get' }, { id: 'test-ext-id', tab: { id: 5 } });
     eq('ui-pref-get cutOpacity di-clamp', rClamp.cutOpacity, 1);
+    storageData.jawabPanelOpacity = 0.3;
+    const rPa = await sendOneShot({ type: 'ui-pref-get' }, { id: 'test-ext-id', tab: { id: 5 } });
+    eq('ui-pref-get panelAlpha di-clamp bawah', rPa.panelAlpha, 0.5);
     const r2 = await sendOneShot({ type: 'ui-pref-set', left: 10, top: 20, openaiKey: 'X' }, { id: 'test-ext-id', tab: { id: 5 } });
     ok('ui-pref-set ok', !!(r2 && r2.ok));
     ok('ui-pref-set mengabaikan field asing', storageData.openaiKey === 'RAHASIA');

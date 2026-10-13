@@ -1,5 +1,8 @@
 # CHANGELOG Jawab
 
+## v0.3.7 — 2026-10-13
+
+Tema stealth: seluruh UI extension (tombol ?/gunting, panel popup, halaman Settings & Library) lepas dari warna biru/indigo, diganti netral gelap agar menyamar di halaman mana pun. Opasitas panel kini bisa diatur (50-100%%, default 85%%) via Settings > Tampilan, berlaku langsung tanpa reload tab. Header panel tidak lagi solid berwarna; tombol aksi jadi abu gelap dengan hover terang.
 ## v0.3.6 — 2026-10-13
 
 Perbaiki false positive "[Jawaban terputus sebelum selesai.]" pada provider/proxy OpenAI-compatible yang menutup SSE stream tanpa mengirim `data: [DONE]` (mis. 9Router/muse-bridge). Sekarang `finish_reason` non-null pada chunk terakhir juga dihitung sebagai terminator sah sesuai spek OpenAI. Regression test: stream dengan finish_reason tapi tanpa [DONE] tidak lagi incomplete (55 test lulus).

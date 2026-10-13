@@ -71,7 +71,7 @@
   /* ---------- load / fill ---------- */
 
   async function load() {
-    const keys = Object.keys(JAWAB_DEFAULTS).concat(['jawabAckedHttp', 'jawabCutOpacity']);
+    const keys = Object.keys(JAWAB_DEFAULTS).concat(['jawabAckedHttp', 'jawabCutOpacity', 'jawabPanelOpacity']);
     const v = await chrome.storage.local.get(keys);
     state.provider = v.provider || JAWAB_DEFAULTS.provider;
     state.ackedHttpHosts = Array.isArray(v.jawabAckedHttp) ? v.jawabAckedHttp : [];
@@ -82,6 +82,10 @@
     const opPct = isFinite(opRaw) ? Math.min(100, Math.max(20, Math.round(opRaw * 100))) : 60;
     $('cutOpacity').value = String(opPct);
     $('cutOpacityVal').textContent = String(opPct);
+    const paRaw = Number(v.jawabPanelOpacity);
+    const paPct = isFinite(paRaw) ? Math.min(100, Math.max(50, Math.round(paRaw * 100))) : 85;
+    $('panelOpacity').value = String(paPct);
+    $('panelOpacityVal').textContent = String(paPct);
     $('footer').textContent = 'Jawab v' + chrome.runtime.getManifest().version +
       ' — seleksi teks/kode atau potret area, simpan ke Library, proses dengan AI saat diminta.';
     const logo = $('logo');
@@ -294,6 +298,11 @@
     const pct = Number(e.target.value);
     $('cutOpacityVal').textContent = String(pct);
     try { await chrome.storage.local.set({ jawabCutOpacity: pct / 100 }); } catch (err) {}
+  });
+  $('panelOpacity').addEventListener('input', async (e) => {
+    const pct = Number(e.target.value);
+    $('panelOpacityVal').textContent = String(pct);
+    try { await chrome.storage.local.set({ jawabPanelOpacity: pct / 100 }); } catch (err) {}
   });
   $('test').addEventListener('click', () => onTest(false));
   $('testVision').addEventListener('click', () => onTest(true));
