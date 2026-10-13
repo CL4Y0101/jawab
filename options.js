@@ -71,13 +71,17 @@
   /* ---------- load / fill ---------- */
 
   async function load() {
-    const keys = Object.keys(JAWAB_DEFAULTS).concat(['jawabAckedHttp']);
+    const keys = Object.keys(JAWAB_DEFAULTS).concat(['jawabAckedHttp', 'jawabCutOpacity']);
     const v = await chrome.storage.local.get(keys);
     state.provider = v.provider || JAWAB_DEFAULTS.provider;
     state.ackedHttpHosts = Array.isArray(v.jawabAckedHttp) ? v.jawabAckedHttp : [];
     renderProviderCards();
     fillForm(v);
     $('systemPrompt').value = (typeof v.systemPrompt === 'string') ? v.systemPrompt : JAWAB_DEFAULTS.systemPrompt;
+    const opRaw = Number(v.jawabCutOpacity);
+    const opPct = isFinite(opRaw) ? Math.min(100, Math.max(20, Math.round(opRaw * 100))) : 60;
+    $('cutOpacity').value = String(opPct);
+    $('cutOpacityVal').textContent = String(opPct);
     $('footer').textContent = 'Jawab v' + chrome.runtime.getManifest().version +
       ' — seleksi teks/kode atau potret area, simpan ke Library, proses dengan AI saat diminta.';
     const logo = $('logo');
@@ -286,6 +290,11 @@
     });
   });
   $('save').addEventListener('click', onSave);
+  $('cutOpacity').addEventListener('input', async (e) => {
+    const pct = Number(e.target.value);
+    $('cutOpacityVal').textContent = String(pct);
+    try { await chrome.storage.local.set({ jawabCutOpacity: pct / 100 }); } catch (err) {}
+  });
   $('test').addEventListener('click', () => onTest(false));
   $('testVision').addEventListener('click', () => onTest(true));
 

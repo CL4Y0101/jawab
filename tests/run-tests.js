@@ -456,8 +456,14 @@ async function stageB() {
   {
     storageData = { provider: 'openai', openaiKey: 'RAHASIA', jawabBtnLeft: 111, jawabBtnTop: 222 };
     const r = await sendOneShot({ type: 'ui-pref-get' }, { id: 'test-ext-id', tab: { id: 5 } });
-    eq('ui-pref-get allowlist', r, { ok: true, btnLeft: 111, btnTop: 222 });
+    eq('ui-pref-get allowlist', r, { ok: true, btnLeft: 111, btnTop: 222, cutOpacity: 0.6 });
     ok('ui-pref tidak membocorkan key', !JSON.stringify(r).includes('RAHASIA'));
+    storageData.jawabCutOpacity = 0.85;
+    const rOp = await sendOneShot({ type: 'ui-pref-get' }, { id: 'test-ext-id', tab: { id: 5 } });
+    eq('ui-pref-get cutOpacity tersimpan', rOp.cutOpacity, 0.85);
+    storageData.jawabCutOpacity = 5;
+    const rClamp = await sendOneShot({ type: 'ui-pref-get' }, { id: 'test-ext-id', tab: { id: 5 } });
+    eq('ui-pref-get cutOpacity di-clamp', rClamp.cutOpacity, 1);
     const r2 = await sendOneShot({ type: 'ui-pref-set', left: 10, top: 20, openaiKey: 'X' }, { id: 'test-ext-id', tab: { id: 5 } });
     ok('ui-pref-set ok', !!(r2 && r2.ok));
     ok('ui-pref-set mengabaikan field asing', storageData.openaiKey === 'RAHASIA');
@@ -477,6 +483,59 @@ async function stageB() {
   {
     const r = await sendOneShot({ type: 'fetch-apapun', url: 'https://jahat.test/' }, tabSender);
     ok('pesan tak dikenal ditolak', !!(r && !r.ok), JSON.stringify(r));
+  }
+
+  /* 7. handoff capture -> ask: content memakai blobId, bukan snippet id */
+  {
+    const res = await sendOneShot({
+      type: 'capture-region',
+      rect: { x: 10, y: 10, w: 200, h: 100 },
+      metrics: { innerWidth: 1000, innerHeight: 800, scrollX: 0, scrollY: 0, dpr: 2 },
+    }, tabSender);
+    ok('capture mengembalikan blobId terpisah', !!(res && res.ok && typeof res.blobId === 'string' && res.blobId !== res.id), JSON.stringify(res).slice(0, 200));
+    // mapping ala content.js (diperbaiki): imageId = res.blobId
+    const rec = await G('JawabStore').getBlob(res.blobId);
+    ok('getBlob(imageId hasil mapping) ketemu', !!(rec && rec.blob));
+    const wrong = await G('JawabStore').getBlob(res.id);
+    ok('getBlob(snippet id) tidak ketemu (mapping lama salah)', !wrong);
+  }
+
+  /* 8. ask langsung dari tab: imageId = blobId -> provider menerima crop */
+  {
+    const res = await sendOneShot({
+      type: 'capture-region',
+      rect: { x: 10, y: 10, w: 200, h: 100 },
+      metrics: { innerWidth: 1000, innerHeight: 800, scrollX: 0, scrollY: 0, dpr: 2 },
+    }, tabSender);
+    storageData = { provider: 'openai', openaiKey: 'k', openaiModel: 'm' };
+    const mkPort = () => {
+      const port = {
+        name: 'jawab-stream',
+        sender: { id: 'test-ext-id', tab: { id: 5 }, url: 'https://contoh.test/hal' },
+        posted: [],
+        postMessage(o) { port.posted.push(o); },
+        disconnect() {},
+        onMessage: { addListener: (fn) => { port._m = fn; } },
+        onDisconnect: { addListener: () => {} },
+      };
+      return port;
+    };
+    const port = mkPort();
+    listeners.onConnect(port);
+    port._m({ type: 'ask', requestId: 'r-b8', action: 'explain', question: '', draft: { kind: 'image', imageId: res.blobId } });
+    await new Promise((r) => setTimeout(r, 300));
+    const done = port.posted.find((p) => p.type === 'done');
+    const err = port.posted.find((p) => p.type === 'error');
+    ok('ask imageId=blobId -> done', !!done, JSON.stringify(port.posted.map((p) => p.type)) + ' ' + (err && err.message));
+    ok('payload ask berisi crop', String(lastBody || '').includes(Buffer.from('CROP-BYTES').toString('base64')));
+
+    /* 9. mapping lama (imageId = snippet id) -> error jelas, bukan hang */
+    const port2 = mkPort();
+    listeners.onConnect(port2);
+    port2._m({ type: 'ask', requestId: 'r-b9', action: 'explain', question: '', draft: { kind: 'image', imageId: res.id } });
+    await new Promise((r) => setTimeout(r, 300));
+    const err2 = port2.posted.find((p) => p.type === 'error');
+    ok('ask imageId=snippetId -> error Gambar tidak ditemukan', !!(err2 && /Gambar tidak ditemukan/.test(err2.message)), err2 && err2.message);
   }
 
   fetchImpl = null;

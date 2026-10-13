@@ -1,5 +1,11 @@
 # CHANGELOG Jawab
 
+## v0.3.5 — 2026-10-13
+
+- Tombol gunting kini "menyamar": gaya gelap semi-transparan yang tidak mencolok di halaman dark mode. Opasitas bisa diatur (20-100%, default 60%) via Settings > Tampilan; arahkan kursor ke tombol untuk melihatnya jelas. Perubahan berlaku langsung tanpa reload tab.
+- Panel popup sedikit transparan (alpha .93) agar tidak terlalu "kotak" menutupi halaman.
+- Prompt "Jawab Soal" (mode tangkapan layar) kini answer-only: hanya keluaran jawaban akhir tanpa penjelasan. Pilihan ganda = huruf opsinya saja (satu baris per nomor); esai/isian = jawaban singkat 1-2 baris.
+
 ## v0.3.4 — 2026-10-12
 
 - Panel popup (teks & tangkapan layar) bisa di-drag via header-nya. Klik tombol × tetap menutup, tidak ikut drag.
