@@ -271,7 +271,9 @@ async function main() {
   /* ===== 10. alur port end-to-end dengan mock fetch ===== */
   {
     storageData = { provider: 'openai', openaiKey: 'k-test', openaiModel: 'gpt-4o-mini' };
-    fetchImpl = async (url) => {
+    let lastAskBody = null;
+    fetchImpl = async (url, opts) => {
+      lastAskBody = opts && opts.body;
       if (String(url).includes('/chat/completions')) {
         return { ok: true, status: 200, body: sseBody(['data: {"choices":[{"delta":{"content":"jawab"}}]}\n\n', 'data: [DONE]\n\n']) };
       }
@@ -294,6 +296,30 @@ async function main() {
     const chunk = port.posted.find((p) => p.type === 'chunk');
     eq('port e2e token', chunk && chunk.text, 'jawab');
     ok('port e2e requestId konsisten', port.posted.every((p) => p.requestId === 'r-e2e-1'));
+
+    /* follow-up: history ikut terkirim, pertanyaan lanjutan jadi turn user terakhir */
+    const sanitizeHistory = G('sanitizeHistory');
+    eq('sanitizeHistory buang role asing dan turn kosong',
+      sanitizeHistory([{ role: 'system', text: 'x' }, { role: 'user', text: 'halo' }, { role: 'assistant', text: '  ' }]),
+      [{ role: 'user', text: 'halo' }]);
+    port.posted.length = 0;
+    port._m({
+      type: 'ask', requestId: 'r-e2e-follow', draft: { kind: 'text', text: 'materi awal' },
+      question: 'contohnya gimana?', action: 'custom',
+      history: [
+        { role: 'user', text: 'Jelaskan teks berikut. Konten: materi awal' },
+        { role: 'assistant', text: 'penjelasan awal' },
+      ],
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    const followTypes = port.posted.map((p) => p.type);
+    ok('port follow-up chunk+done', followTypes.includes('chunk') && followTypes[followTypes.length - 1] === 'done', JSON.stringify(followTypes));
+    const followBody = JSON.parse(String(lastAskBody || '{}'));
+    const followMsgs = followBody.messages || [];
+    ok('follow-up history terkirim ke provider',
+      followMsgs.some((m) => m.role === 'assistant' && m.content === 'penjelasan awal') &&
+      followMsgs[followMsgs.length - 1].content === 'contohnya gimana?',
+      JSON.stringify(followMsgs).slice(0, 300));
 
     /* stop membatalkan */
     const port2 = {
