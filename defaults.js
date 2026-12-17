@@ -31,6 +31,7 @@ var JAWAB_MODEL_HINTS = {
 
 var JAWAB_LIMITS = {
   maxTextChars: 100000,
+  maxQuestionChars: 4000,
   maxImageBytes: 5 * 1024 * 1024,
   maxImportItems: 2000,
   maxImportTotalBytes: 50 * 1024 * 1024,

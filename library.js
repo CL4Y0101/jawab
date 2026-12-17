@@ -19,6 +19,8 @@
   function toast(msg) {
     const t = document.createElement('div');
     t.className = 'toast';
+    t.setAttribute('role', 'status');
+    t.setAttribute('aria-live', 'polite');
     t.textContent = msg;
     document.body.appendChild(t);
     setTimeout(() => t.remove(), 3000);
@@ -47,18 +49,25 @@
   async function refresh() {
     revokeUrls();
     grid.innerHTML = '';
+    statsEl.textContent = 'Memuat snippet...';
     let items;
     try {
       items = await JawabStore.listSnippets({ q: filter.q, type: filter.type, favorite: filter.favorite, status: 'saved' });
     } catch (e) {
+      statsEl.textContent = '';
       emptyEl.style.display = '';
-      emptyEl.textContent = 'Gagal membuka database: ' + e.message;
+      emptyEl.textContent = 'Gagal membuka database: ' + e.message + '. Muat ulang halaman untuk mencoba lagi.';
       return;
     }
     statsEl.textContent = items.length + ' snippet tersimpan (lokal, offline).';
     emptyEl.style.display = items.length ? 'none' : '';
-    for (const s of items) {
-      grid.appendChild(await cardEl(s));
+    try {
+      for (const s of items) grid.appendChild(await cardEl(s));
+    } catch (e) {
+      statsEl.textContent = '';
+      grid.innerHTML = '';
+      emptyEl.style.display = '';
+      emptyEl.textContent = 'Gagal menampilkan snippet: ' + e.message + '. Muat ulang halaman untuk mencoba lagi.';
     }
   }
 
@@ -129,9 +138,11 @@
     }
     if (s.type === 'image') {
       mkBtn('Unduh', async () => {
-        const r = await chrome.runtime.sendMessage({ type: 'download-image', id: s.id });
-        if (r && r.ok) toast('Mengunduh...');
-        else toast('Gagal: ' + ((r && r.error) || ''));
+        try {
+          const r = await chrome.runtime.sendMessage({ type: 'download-image', id: s.id });
+          if (r && r.ok) toast('Mengunduh...');
+          else toast('Gagal: ' + ((r && r.error) || ''));
+        } catch (e) { toast('Gagal mengunduh: ' + e.message); }
       });
     } else {
       mkBtn('Salin', async (b) => {
@@ -143,16 +154,21 @@
     if (s.aiResults && s.aiResults.length) {
       mkBtn('Hasil AI (' + s.aiResults.length + ')', () => openResults(s));
     }
-    const favBtn = mkBtn(s.favorite ? '★ Favorit' : '☆ Favorit', async () => {
-      await JawabStore.updateSnippet(s.id, { favorite: !s.favorite });
-      refresh();
+    mkBtn(s.favorite ? '★ Favorit' : '☆ Favorit', async () => {
+      try {
+        await JawabStore.updateSnippet(s.id, { favorite: !s.favorite });
+        refresh();
+      } catch (e) { toast('Gagal memperbarui favorit: ' + e.message); }
     }, s.favorite ? 'fav' : '');
     mkBtn('Edit', () => openEdit(s));
     mkBtn('Hapus', async () => {
       if (!confirm('Hapus snippet "' + (s.title || '').slice(0, 60) + '"? Gambar terkait ikut terhapus.')) return;
-      await JawabStore.deleteSnippet(s.id);
-      toast('Dihapus.');
-      refresh();
+      try {
+        const deleted = await JawabStore.deleteSnippet(s.id);
+        if (!deleted) throw new Error('snippet tidak ditemukan');
+        toast('Dihapus.');
+        refresh();
+      } catch (e) { toast('Gagal menghapus: ' + e.message); }
     }, 'danger');
 
     body.appendChild(acts);
@@ -192,7 +208,10 @@
   /* ---------- hasil AI tersimpan ---------- */
 
   async function openResults(s) {
-    const fresh = await JawabStore.getSnippet(s.id);
+    let fresh;
+    try { fresh = await JawabStore.getSnippet(s.id); }
+    catch (e) { toast('Gagal membuka hasil AI: ' + e.message); return; }
+    if (!fresh) { toast('Snippet tidak ditemukan.'); return; }
     const list = $('resultsList');
     list.innerHTML = '';
     for (const r of (fresh.aiResults || []).slice().reverse()) {
@@ -220,8 +239,11 @@
   /* ---------- proses AI pada snippet tersimpan ---------- */
 
   let aiPort = null, aiRequestId = null, aiSnippet = null, aiRaw = '', aiMeta = null, aiAction = 'explain';
+  let aiOpener = null;
 
   function openAiPanel(s) {
+    stopAi();
+    if (!$('aiPanel').open) aiOpener = document.activeElement;
     aiSnippet = s;
     aiRaw = ''; aiMeta = null;
     $('aiTitle').textContent = 'Proses AI: ' + (s.title || typeLabel(s.type)).slice(0, 50);
@@ -249,20 +271,21 @@
     $('aiCopy').style.display = 'none';
     $('aiStop').style.display = 'none';
     $('aiTarget').textContent = '';
-    $('aiPanel').classList.add('show');
+    if (!$('aiPanel').open) $('aiPanel').showModal();
   }
 
   function closeAiPanel() {
     stopAi();
-    $('aiPanel').classList.remove('show');
+    if ($('aiPanel').open) $('aiPanel').close();
     aiSnippet = null;
   }
 
   function ensureAiPort() {
     if (aiPort) return;
-    aiPort = chrome.runtime.connect({ name: 'jawab-stream' });
-    aiPort.onMessage.addListener((m) => {
-      if (!m || m.requestId !== aiRequestId) return;
+    const port = chrome.runtime.connect({ name: 'jawab-stream' });
+    aiPort = port;
+    port.onMessage.addListener((m) => {
+      if (port !== aiPort || !m || m.requestId !== aiRequestId) return;
       if (m.type === 'chunk') {
         aiRaw += m.text;
         $('aiAnswer').textContent = aiRaw;
@@ -282,16 +305,23 @@
         disconnectAi();
       }
     });
-    aiPort.onDisconnect.addListener(() => {
+    port.onDisconnect.addListener(() => {
+      if (port !== aiPort) return;
+      const error = chrome.runtime.lastError;
       aiPort = null;
+      aiRequestId = null;
       $('aiStop').style.display = 'none';
+      $('aiAnswer').textContent = (aiRaw ? aiRaw + '\n\n' : '') +
+        'Koneksi AI terputus. ' + (error ? error.message : 'Coba lagi.');
+      $('aiCopy').style.display = aiRaw.trim() ? '' : 'none';
     });
   }
 
   function disconnectAi() {
-    try { if (aiPort) aiPort.disconnect(); } catch (e) {}
+    const port = aiPort;
     aiPort = null;
     aiRequestId = null;
+    try { if (port) port.disconnect(); } catch (e) {}
   }
 
   function finishAi() {
@@ -299,7 +329,7 @@
     $('aiSaveResult').style.display = aiRaw.trim() ? '' : 'none';
     if (aiMeta) {
       $('aiTarget').textContent = 'Via ' + (aiMeta.provider || '') + ' / ' + (aiMeta.model || '') +
-        ' — ' + (aiMeta.streamed === false ? 'respons penuh (tanpa streaming)' : 'streaming');
+        '. ' + (aiMeta.streamed === false ? 'Respons penuh (tanpa streaming).' : 'Streaming.');
     }
     disconnectAi();
   }
@@ -315,14 +345,19 @@
     $('aiStop').style.display = '';
     $('aiTarget').textContent = '';
     aiRequestId = 'r-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36);
-    ensureAiPort();
-    aiPort.postMessage({
-      type: 'ask-snippet',
-      requestId: aiRequestId,
-      snippetId: aiSnippet.id,
-      action: action,
-      question: $('aiQuestion').value || ''
-    });
+    try {
+      ensureAiPort();
+      aiPort.postMessage({
+        type: 'ask-snippet',
+        requestId: aiRequestId,
+        snippetId: aiSnippet.id,
+        action: action,
+        question: $('aiQuestion').value || ''
+      });
+    } catch (e) {
+      stopAi();
+      $('aiAnswer').textContent = 'Gagal memulai AI: ' + e.message;
+    }
   }
 
   function stopAi() {
@@ -335,6 +370,15 @@
 
   $('aiStop').addEventListener('click', stopAi);
   $('aiClose').addEventListener('click', closeAiPanel);
+  $('aiPanel').addEventListener('cancel', () => stopAi());
+  $('aiPanel').addEventListener('close', () => {
+    if ($('aiPanel').open) return;
+    stopAi();
+    aiSnippet = null;
+    const target = aiOpener && aiOpener.isConnected ? aiOpener : $('search');
+    aiOpener = null;
+    target.focus();
+  });
   $('aiCopy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(aiRaw); toast('Tersalin.'); }
     catch (e) { toast('Gagal menyalin.'); }

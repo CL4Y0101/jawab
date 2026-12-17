@@ -49,6 +49,10 @@ const chromeStub = {
     captureVisibleTab: async () => { throw new Error('not stubbed'); },
     get: async () => null,
     query: async () => [],
+    onActivated: {
+      addListener: (fn) => { listeners.onActivated = fn; },
+      removeListener: (fn) => { if (listeners.onActivated === fn) listeners.onActivated = null; },
+    },
     sendMessage: async () => { throw new Error('no receiver'); },
     create: async () => ({}),
   },
@@ -409,6 +413,13 @@ async function stageB() {
       putBlob: async (id, mime, blob) => { __memBlobs.set(id, { mime, blob }); },
       getBlob: async (id) => __memBlobs.get(id) || null,
       addSnippet: async (data) => { const id = data.id || ('test-' + Math.random().toString(36).slice(2)); __memSnippets.set(id, Object.assign({}, data, { id })); return id; },
+      addImageSnippet: async (data, mime, blob) => {
+        if (__memBlobs.has(data.imageBlobId)) throw new Error('blob id bentrok');
+        __memBlobs.set(data.imageBlobId, { mime, blob });
+        const id = data.id || ('test-' + Math.random().toString(36).slice(2));
+        __memSnippets.set(id, Object.assign({}, data, { id }));
+        return id;
+      },
       getSnippet: async (id) => __memSnippets.get(id) || null,
       updateSnippet: async (id, patch) => { const s = __memSnippets.get(id); Object.assign(s, patch); return s; },
       deleteSnippet: async (id) => { __memSnippets.delete(id); return true; },
@@ -420,7 +431,7 @@ async function stageB() {
   const FULL_B64 = Buffer.from('FULL-VIEWPORT-'.repeat(200)).toString('base64');
   const FULL_DATAURL = 'data:image/png;base64,' + FULL_B64;
   chromeStub.tabs.captureVisibleTab = async () => FULL_DATAURL;
-  chromeStub.tabs.get = async (id) => ({ id: id });
+  chromeStub.tabs.get = async (id) => ({ id: id, url: 'https://contoh.test/hal' });
   chromeStub.tabs.query = async () => [{ id: 5 }];
 
   const sendOneShot = (msg, sender) => new Promise((resolve) => {
@@ -499,7 +510,14 @@ async function stageB() {
   {
     storageData = { provider: 'openai', openaiKey: 'RAHASIA', jawabBtnLeft: 111, jawabBtnTop: 222 };
     const r = await sendOneShot({ type: 'ui-pref-get' }, { id: 'test-ext-id', tab: { id: 5 } });
-    eq('ui-pref-get allowlist', r, { ok: true, btnLeft: 111, btnTop: 222, cutOpacity: 0.6, panelAlpha: 0.85 });
+    eq('ui-pref-get allowlist', r, { ok: true, btnLeft: 111, btnTop: 222, cutOpacity: 0.6, panelAlpha: 0.85, captureAutoAnswer: false });
+    storageData.jawabCaptureAutoAnswer = true;
+    const rAuto = await sendOneShot({ type: 'ui-pref-get' }, { id: 'test-ext-id', tab: { id: 5 } });
+    eq('ui-pref-get captureAutoAnswer opt-in', rAuto.captureAutoAnswer, true);
+    storageData.jawabCaptureAutoAnswer = 'true';
+    const rAutoStr = await sendOneShot({ type: 'ui-pref-get' }, { id: 'test-ext-id', tab: { id: 5 } });
+    eq('ui-pref-get captureAutoAnswer hanya boolean true', rAutoStr.captureAutoAnswer, false);
+    delete storageData.jawabCaptureAutoAnswer;
     ok('ui-pref tidak membocorkan key', !JSON.stringify(r).includes('RAHASIA'));
     storageData.jawabCutOpacity = 0.85;
     const rOp = await sendOneShot({ type: 'ui-pref-get' }, { id: 'test-ext-id', tab: { id: 5 } });
@@ -582,6 +600,72 @@ async function stageB() {
     await new Promise((r) => setTimeout(r, 300));
     const err2 = port2.posted.find((p) => p.type === 'error');
     ok('ask imageId=snippetId -> error Gambar tidak ditemukan', !!(err2 && /Gambar tidak ditemukan/.test(err2.message)), err2 && err2.message);
+
+    /* 10. batas pertanyaan dijaga di background */
+    const longQ = 'x'.repeat(G('JAWAB_LIMITS').maxQuestionChars + 1);
+    const port3 = mkPort();
+    listeners.onConnect(port3);
+    port3._m({ type: 'ask', requestId: 'r-b10', action: 'custom', question: longQ, draft: { kind: 'image', imageId: res.blobId } });
+    await new Promise((r) => setTimeout(r, 200));
+    const err3 = port3.posted.find((p) => p.type === 'error');
+    ok('ask gambar: pertanyaan terlalu panjang ditolak', !!(err3 && /terlalu panjang/.test(err3.message)), err3 && err3.message);
+    const port4 = mkPort();
+    listeners.onConnect(port4);
+    port4._m({ type: 'ask', requestId: 'r-b11', action: 'custom', question: longQ, draft: { kind: 'text', text: 'isi' } });
+    await new Promise((r) => setTimeout(r, 200));
+    const err4 = port4.posted.find((p) => p.type === 'error');
+    ok('ask teks: pertanyaan terlalu panjang ditolak', !!(err4 && /terlalu panjang/.test(err4.message)), err4 && err4.message);
+  }
+
+  /* 11. capture gagal tidak meninggalkan draft/blob */
+  {
+    const capMsg = {
+      type: 'capture-region',
+      rect: { x: 10, y: 10, w: 200, h: 100 },
+      metrics: { innerWidth: 1000, innerHeight: 800, scrollX: 0, scrollY: 0, dpr: 2 },
+    };
+    const countBefore = () => [memSnippets.size, memBlobs.size];
+
+    /* a. tab tidak aktif saat mulai */
+    let before = countBefore();
+    chromeStub.tabs.query = async () => [{ id: 99 }];
+    let r = await sendOneShot(capMsg, tabSender);
+    ok('capture: tab tidak aktif ditolak', !!(r && !r.ok && /tidak aktif/.test(r.error)), JSON.stringify(r));
+    eq('capture: tab tidak aktif -> tidak ada simpanan', countBefore(), before);
+    chromeStub.tabs.query = async () => [{ id: 5 }];
+
+    /* b. pindah tab A -> B -> A selama capture */
+    before = countBefore();
+    chromeStub.tabs.captureVisibleTab = async () => {
+      if (listeners.onActivated) { listeners.onActivated({ tabId: 7, windowId: 1 }); listeners.onActivated({ tabId: 5, windowId: 1 }); }
+      return FULL_DATAURL;
+    };
+    r = await sendOneShot(capMsg, tabSender);
+    ok('capture: pindah tab saat memotret ditolak', !!(r && !r.ok && /Tab berubah/.test(r.error)), JSON.stringify(r));
+    eq('capture: pindah tab -> tidak ada simpanan', countBefore(), before);
+    ok('capture: listener onActivated dilepas', !listeners.onActivated);
+    chromeStub.tabs.captureVisibleTab = async () => FULL_DATAURL;
+
+    /* c. URL berubah (navigasi) selama capture */
+    before = countBefore();
+    chromeStub.tabs.get = async (id) => ({ id: id, url: 'https://contoh.test/lain' });
+    r = await sendOneShot(capMsg, tabSender);
+    ok('capture: halaman berpindah ditolak', !!(r && !r.ok && /Halaman berpindah/.test(r.error)), JSON.stringify(r));
+    eq('capture: halaman berpindah -> tidak ada simpanan', countBefore(), before);
+    chromeStub.tabs.get = async (id) => ({ id: id, url: 'https://contoh.test/hal' });
+
+    /* d. thumbnail gagal -> tidak ada draft/blob */
+    before = countBefore();
+    vm.runInContext(`globalThis.__origCIB = globalThis.createImageBitmap; let __n = 0;
+      globalThis.createImageBitmap = async (blob) => { if (++__n === 2) throw new Error('bitmap rusak'); return __origCIB(blob); };`, ctx);
+    r = await sendOneShot(capMsg, tabSender);
+    ok('capture: thumbnail gagal -> error', !!(r && !r.ok), JSON.stringify(r));
+    eq('capture: thumbnail gagal -> tidak ada simpanan', countBefore(), before);
+    vm.runInContext(`globalThis.createImageBitmap = globalThis.__origCIB;`, ctx);
+
+    /* e. jalur normal sesudahnya tetap berhasil */
+    r = await sendOneShot(capMsg, tabSender);
+    ok('capture: jalur normal tetap ok', !!(r && r.ok && r.thumb), JSON.stringify(r).slice(0, 120));
   }
 
   fetchImpl = null;

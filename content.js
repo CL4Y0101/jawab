@@ -3,7 +3,7 @@
    - Tombol gunting draggable -> capture area -> preview -> Simpan/Unduh/Proses AI.
    - State draft eksplisit; hidePanel() tidak pernah menghapus draft.
    - Capture sekali per snapshot; retry/reuse memakai gambar yang sama.
-   - Tidak ada request AI otomatis.
+   - Request otomatis setelah capture hanya aktif lewat opsi Settings.
 */
 (function () {
   'use strict';
@@ -26,6 +26,8 @@
   let expectDisconnect = false;
   let captureSession = null; /* {overlay, rectEl, startX, startY, cancelled, ...listeners} */
   let currentAction = 'explain';
+  let panelOpener = null;
+  let captureAutoAnswer = false; /* opsional dari Settings: setelah potret langsung jalankan Jawab Soal */
   let conversation = []; /* [{role, text, display}] konteks follow-up panel ini */
   let pendingTurn = null; /* turn user yang sedang menunggu jawaban */
 
@@ -33,39 +35,43 @@
 
   /* ============ css (dark mode) ============ */
   const CSS = `
-    .jbtn{position:fixed;z-index:2147483647;width:34px;height:34px;border-radius:50%;
+    .jbtn{position:fixed;z-index:2147483647;width:44px;height:44px;border-radius:50%;
       border:1px solid rgba(255,255,255,.13);background:rgba(22,22,30,.66);color:#d8d8e2;
       font-size:17px;font-weight:700;cursor:pointer;
       box-shadow:0 2px 10px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;
       font-family:system-ui,sans-serif;pointer-events:auto;}
     .jbtn:hover{background:rgba(48,48,62,.92);opacity:1 !important;}
+    .jbtn:active,.jbtn2:active,.jx:active{transform:translateY(1px);}
+    button:focus-visible,input:focus-visible{outline:3px solid #c4c4d4;outline-offset:2px;}
     .jcut{width:44px;height:44px;font-size:20px;background:rgba(22,22,30,.66);
       border:1px solid rgba(255,255,255,.13);box-shadow:0 2px 8px rgba(0,0,0,.45);}
     .jcut:hover{background:rgba(48,48,62,.92);border-color:rgba(255,255,255,.25);opacity:1 !important;}
     .jpanel{position:fixed;z-index:2147483647;width:340px;max-width:calc(100vw - 24px);
+      resize:both;min-width:280px;min-height:180px;max-height:calc(100vh - 16px);display:flex;flex-direction:column;
       background:rgba(27,27,38,var(--jpanel-alpha,.85));border:1px solid #2c2c3a;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.5);
       font-family:system-ui,sans-serif;font-size:13px;color:#eceaf4;overflow:hidden;pointer-events:auto;}
     .jhead{display:flex;align-items:center;gap:8px;padding:10px 12px;background:rgba(18,18,26,.96);color:#d8d8e2;
       border-bottom:1px solid #2c2c3a;
       font-weight:700;font-size:13px;cursor:move;user-select:none;-webkit-user-select:none;}
     .jhead .jx{margin-left:auto;background:none;border:none;color:#fff;font-size:16px;cursor:pointer;
-      padding:2px 6px;border-radius:6px;}
+      width:44px;height:44px;padding:2px 6px;border-radius:6px;}
     .jhead .jx:hover{background:rgba(255,255,255,.2);}
-    .jbody{padding:10px 12px;max-height:60vh;overflow-y:auto;}
+    .jbody{padding:10px 12px;flex:1 1 auto;min-height:0;overflow-y:auto;}
     .jprev{background:#262633;border-radius:8px;padding:8px 10px;margin:0 0 8px;max-height:140px;
       overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12px;color:#eceaf4;}
-    .jthumb{width:100%;border-radius:8px;margin-bottom:8px;display:block;background:#262633;}
+    .jthumb{width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:8px;margin-bottom:8px;display:block;background:#262633;}
     .jrow{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;}
     .jbtn2{border:1px solid #3a3a4d;background:#1e1e28;color:#b8b8c8;border-radius:18px;
-      padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;}
+      min-height:44px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;}
     .jbtn2:hover{background:#2a2a38;}
     .jbtn2.on{background:#3a3a4d;color:#fff;border-color:#55556a;}
-    .jbtn2:disabled{opacity:.5;cursor:default;}
-    .jinput{width:100%;box-sizing:border-box;border:1px solid #3a3a4d;border-radius:8px;
+    .jbtn2:disabled{opacity:.5;cursor:not-allowed;}
+    .jinput{width:100%;min-width:0;min-height:44px;box-sizing:border-box;border:1px solid #3a3a4d;border-radius:8px;
       padding:7px 9px;font-size:12px;margin-bottom:8px;font-family:inherit;
       background:#111118;color:#eceaf4;}
     .jsec{font-size:11px;font-weight:700;color:#9aa0b4;text-transform:uppercase;
       letter-spacing:.04em;margin:10px 0 6px;}
+    .jlabel{display:block;font-size:11px;font-weight:700;color:#b8b8c8;margin:8px 0 4px;}
     .jans{background:#14141c;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.55;
       max-height:260px;overflow-y:auto;word-break:break-word;margin-bottom:8px;color:#eceaf4;}
     .jans:empty{display:none;}
@@ -142,6 +148,8 @@
   function toast(msg, ms) {
     ensureHost();
     const t = el('div', 'jtoast', esc(msg));
+    t.setAttribute('role', 'status');
+    t.setAttribute('aria-live', 'polite');
     shadow.appendChild(t);
     setTimeout(() => t.remove(), ms || 3500);
   }
@@ -155,9 +163,9 @@
   async function loadBtnPos() {
     try {
       const r = await bg({ type: 'ui-pref-get' });
-      if (r && r.ok) return { left: r.btnLeft, top: r.btnTop, cutOpacity: r.cutOpacity, panelAlpha: r.panelAlpha };
+      if (r && r.ok) return { left: r.btnLeft, top: r.btnTop, cutOpacity: r.cutOpacity, panelAlpha: r.panelAlpha, autoAnswer: r.captureAutoAnswer === true };
     } catch (e) {}
-    return { left: null, top: null, cutOpacity: 0.6, panelAlpha: 0.85 };
+    return { left: null, top: null, cutOpacity: 0.6, panelAlpha: 0.85, autoAnswer: false };
   }
 
   function saveBtnPos(left, top) {
@@ -174,6 +182,7 @@
     cutBtn.setAttribute('aria-label', 'Potret area untuk Jawab');
     shadow.appendChild(cutBtn);
     loadBtnPos().then((p) => {
+      captureAutoAnswer = p.autoAnswer;
       if (typeof p.left === 'number') cutBtn.style.left = p.left + 'px';
       else cutBtn.style.right = '18px';
       if (typeof p.top === 'number') cutBtn.style.top = p.top + 'px';
@@ -440,6 +449,9 @@
     };
     currentAction = 'explain';
     openPanel('image', rect);
+    /* Storage dibatasi ke TRUSTED_CONTEXTS; jangan bergantung pada event di content script. */
+    const prefs = await loadBtnPos();
+    if (prefs.autoAnswer && !answering && draft && draft.imageId === res.blobId) startAsk({ question: '', action: 'answer' });
   }
 
   /* ============ panel ============ */
@@ -468,6 +480,8 @@
     }
     hidePanel();
     discardDraft();
+    if (panelOpener && panelOpener.isConnected) panelOpener.focus();
+    panelOpener = null;
   }
 
   function placePanel(panelEl, anchorRect) {
@@ -483,13 +497,16 @@
   }
 
   function openPanel(mode, anchorRect) {
+    panelOpener = (mode === 'image' ? cutBtn : qBtn);
     hidePanel(); /* UI lama dihancurkan; draft tetap milik pemanggil */
     ensureHost();
     panel = el('div', 'jpanel');
     panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', mode === 'image' ? 'Jawab - tangkapan layar' : 'Jawab - seleksi teks');
+    panel.setAttribute('aria-modal', 'false');
+    panel.setAttribute('aria-labelledby', 'jawab-panel-title');
+    panel.tabIndex = -1;
     const head = el('div', 'jhead',
-      '<span>' + (mode === 'image' ? 'Jawab - tangkapan layar' : 'Jawab - seleksi') + '</span>');
+      '<span id="jawab-panel-title">' + (mode === 'image' ? 'Jawab - tangkapan layar' : 'Jawab - seleksi') + '</span>');
     const x = el('button', 'jx', '&times;');
     x.setAttribute('aria-label', 'Tutup');
     x.addEventListener('click', () => closePanel());
@@ -525,6 +542,7 @@
     });
     const input = body.querySelector('.jinput');
     if (input) input.focus();
+    else panel.focus();
   }
 
   function answerEls(body) {
@@ -579,20 +597,24 @@
     const typeRow = el('div', 'jrow');
     const tBtn = el('button', 'jbtn2' + (draft.isCode ? '' : ' on'), 'Teks');
     const cBtn = el('button', 'jbtn2' + (draft.isCode ? ' on' : ''), 'Kode');
+    const langLabel = el('label', 'jlabel', 'Bahasa kode');
     const lang = el('input', 'jinput', '');
-    lang.placeholder = 'bahasa (cth: js, python)';
+    lang.id = 'jawab-code-language';
+    langLabel.htmlFor = lang.id;
+    lang.placeholder = 'cth: js, python';
     lang.value = draft.language || '';
+    langLabel.style.display = draft.isCode ? '' : 'none';
     lang.style.display = draft.isCode ? '' : 'none';
     lang.style.marginBottom = '0';
     lang.style.width = '140px';
     tBtn.addEventListener('click', () => {
-      draft.isCode = false; tBtn.classList.add('on'); cBtn.classList.remove('on'); lang.style.display = 'none';
+      draft.isCode = false; tBtn.classList.add('on'); cBtn.classList.remove('on'); langLabel.style.display = 'none'; lang.style.display = 'none';
     });
     cBtn.addEventListener('click', () => {
-      draft.isCode = true; cBtn.classList.add('on'); tBtn.classList.remove('on'); lang.style.display = '';
+      draft.isCode = true; cBtn.classList.add('on'); tBtn.classList.remove('on'); langLabel.style.display = ''; lang.style.display = '';
     });
     lang.addEventListener('input', () => { draft.language = lang.value; });
-    typeRow.appendChild(tBtn); typeRow.appendChild(cBtn); typeRow.appendChild(lang);
+    typeRow.appendChild(tBtn); typeRow.appendChild(cBtn); typeRow.appendChild(langLabel); typeRow.appendChild(lang);
     body.appendChild(typeRow);
 
     const row = el('div', 'jrow');
@@ -636,9 +658,13 @@
       chips.appendChild(b);
     }
     body.appendChild(chips);
+    const qLabel = el('label', 'jlabel', 'Pertanyaan tambahan (opsional)');
     const q = el('input', 'jinput', '');
-    q.placeholder = 'Pertanyaan (opsional), Enter untuk kirim';
+    q.id = 'jawab-text-question';
+    qLabel.htmlFor = q.id;
+    q.placeholder = 'Enter untuk kirim';
     q.setAttribute('aria-label', 'Pertanyaan tambahan');
+    body.appendChild(qLabel);
     body.appendChild(q);
     const go = el('button', 'jbtn2', 'Tanya AI');
     go.addEventListener('click', () => startAsk({ question: q.value, action: currentAction }));
@@ -662,11 +688,14 @@
       body.appendChild(row);
       return;
     }
+    const titleLabel = el('label', 'jlabel', 'Judul (opsional)');
     const title = el('input', 'jinput', '');
-    title.placeholder = 'Judul (opsional)';
+    title.id = 'jawab-image-title';
+    titleLabel.htmlFor = title.id;
     title.value = draft.title || '';
     title.setAttribute('aria-label', 'Judul gambar');
     title.addEventListener('input', () => { draft.title = title.value; });
+    body.appendChild(titleLabel);
     body.appendChild(title);
 
     const img = el('img', 'jthumb', '');
@@ -711,9 +740,12 @@
       presets.appendChild(b);
     }
     body.appendChild(presets);
+    const qLabel = el('label', 'jlabel', 'Pertanyaan custom (opsional)');
     const q = el('input', 'jinput', '');
-    q.placeholder = 'Pertanyaan custom (opsional)';
+    q.id = 'jawab-image-question';
+    qLabel.htmlFor = q.id;
     q.setAttribute('aria-label', 'Pertanyaan custom');
+    body.appendChild(qLabel);
     body.appendChild(q);
     const go = el('button', 'jbtn2', 'Proses');
     go.addEventListener('click', () => {
@@ -880,7 +912,6 @@
     a.stop.style.display = '';
     const requestId = 'r-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36);
     currentRequestId = requestId;
-    ensurePort();
     const payload = {
       type: 'ask',
       requestId: requestId,
@@ -892,12 +923,17 @@
         : { kind: 'image', imageId: draft.imageId }
     };
     try {
+      ensurePort();
       port.postMessage(payload);
     } catch (e) {
       loading.remove();
       answering = false;
       currentRequestId = null;
       a.stop.style.display = 'none';
+      pendingTurn = null;
+      expectDisconnect = true;
+      try { if (port) port.disconnect(); } catch (err) {}
+      port = null;
       toast('Gagal menghubungi extension.');
       return;
     }
@@ -963,6 +999,7 @@
         let op = Number(chg.jawabCutOpacity.newValue);
         if (isFinite(op)) cutBtn.style.opacity = String(Math.min(1, Math.max(0.2, op)));
       }
+      if (chg.jawabCaptureAutoAnswer) captureAutoAnswer = chg.jawabCaptureAutoAnswer.newValue === true;
       if (chg.jawabPanelOpacity && host) {
         let pa = Number(chg.jawabPanelOpacity.newValue);
         if (isFinite(pa)) host.style.setProperty('--jpanel-alpha', String(Math.min(1, Math.max(0.5, pa))));

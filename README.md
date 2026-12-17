@@ -6,19 +6,19 @@ Jawab adalah Chrome Extension (Manifest V3, vanilla JS/HTML/CSS, tanpa build ste
 
 Awalnya Jawab dibuat untuk membaca dokumentasi teknis, artikel, materi belajar, dan pesan error saat ngoding, supaya tidak perlu bolak-balik copy-paste ke chatbot. Jawab dirancang sebagai asisten baca yang memberi penjelasan, bukan alat untuk mengerjakan ujian atau tugas yang dinilai.
 
-Tidak ada chat permanen, tidak ada sidebar permanen, tidak ada akun, dan tidak ada telemetry. Request AI hanya berjalan saat kamu menekan tombol proses.
+Tidak ada chat permanen, tidak ada sidebar permanen, tidak ada akun, dan tidak ada telemetry. Secara default, request AI berjalan saat kamu menekan tombol proses.
 
-Versi saat ini: **v0.3.8**.
+Versi saat ini: **v0.3.9**.
 
 ## Fitur
 
 - **Seleksi teks/kode**: jelaskan, ringkas, terjemahkan, simpan, atau salin tanpa meninggalkan halaman.
-- **Potret area**: ambil bagian halaman sebagai gambar, periksa pratinjaunya, lalu jelaskan, ringkas, terjemahkan, ekstrak teksnya, simpan, atau unduh.
+- **Potret area**: ambil bagian halaman sebagai gambar, periksa pratinjaunya, lalu jelaskan, ringkas, terjemahkan, ekstrak teksnya, simpan, atau unduh. Opsional: aktifkan jawaban otomatis setelah potret di Pengaturan.
 - **Pertanyaan custom**: tanyakan hal spesifik tentang teks atau gambar yang dipilih.
 - **Tanya lanjut**: setelah jawaban pertama, lanjutkan percakapan di panel yang sama tanpa seleksi ulang. Konteks snippet/gambar dan jawaban sebelumnya ikut dibawa.
 - **Library lokal**: simpan snippet teks, kode, dan gambar. Ada pencarian, filter, favorit, edit, hapus, salin, unduh, proses AI ulang, serta export/import JSON.
 - **Bring your own key**: pakai API key resmi milikmu dari Google Gemini, OpenAI, atau Anthropic Claude. Endpoint Custom OpenAI-compatible juga didukung untuk penggunaan lanjutan.
-- **Lokal dan privat**: snippet tersimpan di browser. Teks atau gambar hanya dikirim ke provider pilihanmu saat kamu menekan tombol proses AI.
+- **Lokal**: snippet tersimpan di browser. Secara default, teks atau gambar dikirim ke provider hanya setelah kamu menekan tombol proses AI.
 
 ## Tutorial penggunaan
 
@@ -74,7 +74,7 @@ Fitur ini berguna untuk diagram, tabel, pesan error, slide, atau bagian halaman 
 4. Pilih **Jelaskan**, **Ringkas**, **Terjemahkan**, atau **Ekstrak Teks**. Kamu juga bisa menulis pertanyaan custom tentang gambarnya.
 5. Pilih **Simpan** bila potretnya ingin masuk library, atau **Unduh** bila ingin menyimpannya sebagai file JPG.
 
-Mode ini membutuhkan model yang mendukung input gambar (vision).
+Mode ini membutuhkan model yang mendukung input gambar (vision). Secara default, potret hanya ditampilkan dulu. Di Pengaturan > Potret area, kamu bisa mengaktifkan **Langsung jawab soal setelah potret**. Saat aktif, gambar otomatis dikirim ke provider terpilih, sehingga dapat memakai kuota atau menimbulkan biaya.
 
 ### 5. Simpan dan baca lagi di Library
 
@@ -109,7 +109,7 @@ Model bawaan saat ini: OpenAI `gpt-4o-mini`, Anthropic `claude-sonnet-5`, dan Ge
 ## Privasi dan permission
 
 - Snippet dan gambar tersimpan lokal di IndexedDB origin extension. Tidak ada cloud sync dari Jawab.
-- Teks atau potret gambar hanya dikirim ke provider yang kamu pilih saat kamu menekan tombol proses AI.
+- Secara default, teks atau gambar dikirim ke provider pilihanmu saat kamu menekan tombol proses AI. Jika opsi jawaban otomatis setelah potret diaktifkan, gambar dikirim segera setelah capture berhasil. Ini bisa memakai kuota atau menimbulkan biaya.
 - API key disimpan di `chrome.storage.local`. Ini bukan encrypted vault, jadi siapa pun yang memegang browser dan profilnya bisa membacanya. Jangan pasang Jawab dengan key pribadi di komputer bersama.
 - Permission `storage` dipakai untuk pengaturan dan preferensi tampilan, dibatasi ke konteks tepercaya extension.
 - Permission `activeTab` dan `scripting` dipakai untuk potret area dan injeksi content script saat extension diaktifkan dari toolbar.

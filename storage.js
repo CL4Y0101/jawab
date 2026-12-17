@@ -37,7 +37,7 @@ function jawabValidateSnippet(s) {
   if (s.type !== 'text' && s.type !== 'code' && s.type !== 'image') errs.push('type tidak valid');
   if (typeof s.title !== 'string' || s.title.length > 300) errs.push('title tidak valid');
   if (typeof s.content !== 'string') errs.push('content bukan string');
-  if (s.content.length > 1000000) errs.push('content terlalu besar');
+  else if (s.content.length > 1000000) errs.push('content terlalu besar');
   if (s.imageBlobId != null && typeof s.imageBlobId !== 'string') errs.push('imageBlobId tidak valid');
   if (s.language != null && (typeof s.language !== 'string' || s.language.length > 60)) errs.push('language tidak valid');
   if (!Array.isArray(s.tags) || s.tags.some(t => typeof t !== 'string' || t.length > 60)) errs.push('tags tidak valid');
@@ -62,6 +62,14 @@ function jawabValidateSnippet(s) {
   return errs;
 }
 
+function jawabDecodeImageDataUrl(dataUrl) {
+  const m = typeof dataUrl === 'string' && /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
+  if (!m) throw new Error('dataUrl gambar tidak valid');
+  const bin = atob(m[2]);
+  if (btoa(bin) !== m[2]) throw new Error('base64 gambar tidak valid');
+  return { mime: m[1], bin: bin };
+}
+
 function jawabValidateBlobMeta(m) {
   const errs = [];
   if (!m || typeof m !== 'object') return ['bukan object'];
@@ -78,31 +86,39 @@ function jawabValidateImport(obj) {
   if (obj.schemaVersion !== 1) { errors.push('schemaVersion tidak didukung: ' + obj.schemaVersion); }
   if (obj.app !== 'jawab') warnings.push('field app bukan "jawab", lanjut dengan hati-hati');
   const snippets = obj.snippets;
-  const blobs = obj.blobs || [];
+  const blobs = obj.blobs === undefined ? [] : obj.blobs;
   if (!Array.isArray(snippets)) errors.push('snippets bukan array');
   if (!Array.isArray(blobs)) errors.push('blobs bukan array');
   if (errors.length) return { ok: false, errors, warnings, stats: null };
   const L = (typeof JAWAB_LIMITS !== 'undefined') ? JAWAB_LIMITS : { maxImportItems: 2000, maxImportTotalBytes: 52428800, maxImageBytes: 5242880 };
   if (snippets.length > L.maxImportItems) errors.push('terlalu banyak item: ' + snippets.length);
   let totalBytes = 0;
-  const seenIds = {};
-  for (const s of snippets) {
-    const e = jawabValidateSnippet(s);
-    if (e.length) { errors.push('snippet ' + (s && s.id) + ': ' + e.join('; ')); continue; }
-    if (seenIds[s.id]) errors.push('id duplikat: ' + s.id);
-    seenIds[s.id] = 1;
-    totalBytes += (s.content || '').length;
-    for (const r of s.aiResults) totalBytes += (r.answer || '').length + (r.prompt || '').length;
-  }
+
+  const blobIds = new Set();
   for (const b of blobs) {
     if (!b || typeof b !== 'object' || typeof b.dataUrl !== 'string') { errors.push('blob tidak valid'); continue; }
     const e = jawabValidateBlobMeta(b);
-    if (e.length) { errors.push('blob ' + b.id + ': ' + e.join('; ')); continue; }
-    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(b.dataUrl);
-    if (!m) { errors.push('blob ' + b.id + ': dataUrl bukan base64 image yang valid'); continue; }
-    const approxBytes = Math.floor(m[2].length * 3 / 4);
+    if (e.length) { errors.push('blob ' + (b && b.id) + ': ' + e.join('; ')); continue; }
+    if (blobIds.has(b.id)) { errors.push('blob id duplikat dalam file import: ' + b.id); continue; }
+    let decoded;
+    try { decoded = jawabDecodeImageDataUrl(b.dataUrl); }
+    catch (ex) { errors.push('blob ' + b.id + ': base64 tidak valid'); continue; }
+    if (decoded.mime !== b.mime) { errors.push('blob ' + b.id + ': MIME tidak cocok dengan dataUrl'); continue; }
+    const approxBytes = decoded.bin.length;
     if (approxBytes > L.maxImageBytes) { errors.push('blob ' + b.id + ' terlalu besar'); continue; }
+    blobIds.add(b.id);
     totalBytes += approxBytes;
+  }
+
+  const seenIds = new Set();
+  for (const s of snippets) {
+    const e = jawabValidateSnippet(s);
+    if (e.length) { errors.push('snippet ' + (s && s.id) + ': ' + e.join('; ')); continue; }
+    if (seenIds.has(s.id)) errors.push('id duplikat: ' + s.id);
+    seenIds.add(s.id);
+    if ((s.type === 'image' || s.imageBlobId != null) && !blobIds.has(s.imageBlobId)) errors.push('snippet ' + s.id + ': imageBlobId tidak merujuk ke blob manapun di file import');
+    totalBytes += (s.content || '').length;
+    for (const r of s.aiResults) totalBytes += (r.answer || '').length + (r.prompt || '').length;
   }
   if (totalBytes > L.maxImportTotalBytes) errors.push('total import terlalu besar: ~' + Math.round(totalBytes / 1048576) + 'MB');
   if (errors.length > 20) return { ok: false, errors: errors.slice(0, 20).concat(['...dan ' + (errors.length - 20) + ' error lain']), warnings, stats: null };
@@ -243,6 +259,28 @@ var JawabStore = (function () {
       reqPromise(tx.objectStore('blobs').put({ id: id, mime: mime, blob: blob, createdAt: jawabNow() })));
   }
 
+  async function addImageSnippet(data, mime, blob) {
+    if (!data || typeof data !== 'object') throw new Error('data snippet tidak valid');
+    if (typeof data.imageBlobId !== 'string' || !data.imageBlobId || data.imageBlobId.length > 128) throw new Error('imageBlobId tidak valid');
+    if (JAWAB_ALLOWED_IMAGE_MIME.indexOf(mime) === -1) throw new Error('MIME tidak diizinkan: ' + mime);
+    if (!(blob instanceof Blob) || !blob.size || blob.type !== mime) throw new Error('blob gambar atau MIME tidak valid');
+    const L = (typeof JAWAB_LIMITS !== 'undefined') ? JAWAB_LIMITS : { maxImageBytes: 5242880 };
+    if (blob.size > L.maxImageBytes) throw new Error('gambar terlalu besar (' + Math.round(blob.size / 1024) + 'KB)');
+    const now = jawabNow();
+    const s = Object.assign(blankSnippet('image'), data);
+    if (s.type !== 'image') throw new Error('type snippet bukan image');
+    s.id = s.id || jawabGenId();
+    if (!data.createdAt) s.createdAt = now;
+    s.updatedAt = now;
+    const errs = jawabValidateSnippet(s);
+    if (errs.length) throw new Error('snippet tidak valid: ' + errs.join('; '));
+    await txPromise(['snippets', 'blobs'], 'readwrite', async (tx) => {
+      await reqPromise(tx.objectStore('blobs').add({ id: s.imageBlobId, mime: mime, blob: blob, createdAt: now }));
+      await reqPromise(tx.objectStore('snippets').add(s));
+    });
+    return s.id;
+  }
+
   async function getBlob(id) {
     const rec = await txPromise(['blobs'], 'readonly', (tx) => reqPromise(tx.objectStore('blobs').get(id)));
     return rec || null;
@@ -297,12 +335,11 @@ var JawabStore = (function () {
   }
 
   function dataUrlToBlob(dataUrl) {
-    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
-    if (!m) throw new Error('dataUrl gambar tidak valid');
-    const bin = atob(m[2]);
+    const decoded = jawabDecodeImageDataUrl(dataUrl);
+    const bin = decoded.bin;
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new Blob([bytes], { type: m[1] });
+    return new Blob([bytes], { type: decoded.mime });
   }
 
   /* Export: gambar disertakan sebagai dataUrl tervalidasi (hanya saat export). */
@@ -323,39 +360,41 @@ var JawabStore = (function () {
     return { app: 'jawab', schemaVersion: JAWAB_SCHEMA_VERSION, exportedAt: new Date().toISOString(), snippets, blobs };
   }
 
-  /* Import: validasi ketat, konflik ID di-remap (tidak menimpa diam-diam). */
+  /* Import: semua decoding selesai sebelum satu transaksi atomic snippets+blobs. */
   async function importJson(obj) {
     const v = jawabValidateImport(obj);
     if (!v.ok) throw new Error('import tidak valid: ' + v.errors.join(' | '));
-    const existing = await listSnippets({});
-    const existingIds = {};
-    existing.forEach((s) => { existingIds[s.id] = 1; });
-    const idMap = {};
+    const preparedBlobs = (obj.blobs || []).map((b) => ({ id: b.id, mime: b.mime, blob: dataUrlToBlob(b.dataUrl) }));
+    const preparedSnippets = obj.snippets.map((s) => JSON.parse(JSON.stringify(s)));
     let imported = 0, remapped = 0;
     const now = jawabNow();
-    /* 1. tulis blob dulu */
-    for (const b of (obj.blobs || [])) {
-      let newId = b.id;
-      if (existingIds[newId] || idMap[newId]) { newId = jawabGenId(); }
-      idMap[b.id] = newId;
-      const blob = dataUrlToBlob(b.dataUrl);
-      await putBlob(newId, b.mime, blob);
-    }
-    /* 2. tulis snippet dalam satu transaksi */
-    await txPromise(['snippets'], 'readwrite', async (tx) => {
-      const st = tx.objectStore('snippets');
-      for (const s of obj.snippets) {
-        let newId = s.id;
-        if (existingIds[newId]) { newId = jawabGenId(); remapped++; }
-        const copy = JSON.parse(JSON.stringify(s));
+    await txPromise(['snippets', 'blobs'], 'readwrite', async (tx) => {
+      const snippetsStore = tx.objectStore('snippets');
+      const blobsStore = tx.objectStore('blobs');
+      const existingSnippetIds = new Set(await reqPromise(snippetsStore.getAllKeys()));
+      const existingBlobIds = new Set(await reqPromise(blobsStore.getAllKeys()));
+      const idMap = new Map();
+      for (const b of preparedBlobs) {
+        let newId = b.id;
+        while (existingBlobIds.has(newId)) newId = jawabGenId();
+
+        existingBlobIds.add(newId);
+        idMap.set(b.id, newId);
+        await reqPromise(blobsStore.add({ id: newId, mime: b.mime, blob: b.blob, createdAt: now }));
+      }
+      for (const copy of preparedSnippets) {
+        let newId = copy.id;
+        while (existingSnippetIds.has(newId)) newId = jawabGenId();
+        if (newId !== copy.id) remapped++;
+        existingSnippetIds.add(newId);
         copy.id = newId;
-        if (copy.imageBlobId && idMap[copy.imageBlobId]) copy.imageBlobId = idMap[copy.imageBlobId];
+        if (copy.imageBlobId) copy.imageBlobId = idMap.get(copy.imageBlobId);
         copy.status = 'saved';
         copy.createdAt = now;
         copy.updatedAt = now;
         const errs = jawabValidateSnippet(copy);
         if (errs.length) throw new Error('snippet import tidak valid: ' + errs.join('; '));
-        await reqPromise(st.add(copy));
+        await reqPromise(snippetsStore.add(copy));
         imported++;
       }
     });
@@ -363,7 +402,7 @@ var JawabStore = (function () {
   }
 
   return {
-    openDb, blankSnippet, addSnippet, getSnippet, listSnippets,
+    openDb, blankSnippet, addSnippet, addImageSnippet, getSnippet, listSnippets,
     updateSnippet, deleteSnippet, putBlob, getBlob,
     addAiResult, cleanupDrafts, exportJson, importJson,
     blobToDataUrl, dataUrlToBlob

@@ -358,6 +358,15 @@ function blobToB64(blob) {
   });
 }
 
+/* Batas pertanyaan dijaga di background, bukan hanya di UI. */
+function checkQuestion(q) {
+  if (q == null) return '';
+  if (typeof q !== 'string') throw new Error('Pertanyaan tidak valid.');
+  const max = JAWAB_LIMITS.maxQuestionChars;
+  if (q.length > max) throw new Error('Pertanyaan terlalu panjang (' + q.length + ' karakter, maks ' + max + ').');
+  return q;
+}
+
 function sanitizeHistory(history) {
   if (!Array.isArray(history)) return [];
   const out = [];
@@ -383,6 +392,7 @@ function geminiHistoryContents(history) {
 }
 
 async function runTextAsk(cfg, draft, question, action, onToken, signal, history) {
+  question = checkQuestion(question);
   const raw = draft.text || '';
   if (!raw.trim()) throw new Error('Teks kosong.');
   const L = JAWAB_LIMITS;
@@ -421,6 +431,7 @@ async function runTextAsk(cfg, draft, question, action, onToken, signal, history
 }
 
 async function runImageAsk(cfg, imageId, question, action, onToken, signal, history) {
+  question = checkQuestion(question);
   if (typeof imageId !== 'string' || !imageId) throw new Error('ID gambar tidak valid.');
   const rec = await JawabStore.getBlob(imageId);
   if (!rec || !rec.blob) throw new Error('Gambar tidak ditemukan (mungkin sudah dihapus). Potret lagi.');
@@ -571,27 +582,44 @@ async function handleCapture(sender, msg) {
   if (!isValidRect(msg.rect)) throw new Error('Koordinat tidak valid.');
   const tabId = tab.id;
   const windowId = tab.windowId;
-  const blob = await Promise.race([
-    captureCropBlob(windowId, msg.rect, msg.metrics),
-    timeoutReject(20000, 'Gagal memotret layar: timeout 20 detik.')
-  ]);
-  /* Validasi tab/window asal sesudah capture: jangan ambil tab lain. */
-  const stillThere = await chrome.tabs.get(tabId).catch(() => null);
-  let activeOk = false;
+  const activeTabIs = async () => {
+    try {
+      const active = await chrome.tabs.query({ active: true, windowId: windowId });
+      return !!(active && active[0] && active[0].id === tabId);
+    } catch (e) { return false; }
+  };
+  if (!(await activeTabIs())) throw new Error('Tab tidak aktif. Ulangi potret.');
+  /* Pindah tab selama capture (termasuk A -> B -> A) terdeteksi lewat onActivated. */
+  let switched = false;
+  const onActivated = (info) => { if (!info || info.windowId === windowId) switched = true; };
+  const hasListener = !!(chrome.tabs.onActivated && chrome.tabs.onActivated.addListener);
+  if (hasListener) chrome.tabs.onActivated.addListener(onActivated);
+  let blob;
   try {
-    const active = await chrome.tabs.query({ active: true, windowId: windowId });
-    activeOk = !!(active && active[0] && active[0].id === tabId);
-  } catch (e) {}
-  if (!stillThere || !activeOk) {
+    blob = await Promise.race([
+      captureCropBlob(windowId, msg.rect, msg.metrics),
+      timeoutReject(20000, 'Gagal memotret layar: timeout 20 detik.')
+    ]);
+  } finally {
+    if (hasListener) chrome.tabs.onActivated.removeListener(onActivated);
+  }
+  /* Validasi sesudah capture: tab sama, masih aktif, tidak pernah berpindah, URL tidak berubah. */
+  const stillThere = await chrome.tabs.get(tabId).catch(() => null);
+  if (!stillThere || switched || !(await activeTabIs())) {
     throw new Error('Tab berubah saat memotret. Ulangi potret.');
+  }
+  if (typeof tab.url === 'string' && typeof stillThere.url === 'string' && tab.url !== stillThere.url) {
+    throw new Error('Halaman berpindah saat memotret. Ulangi potret.');
   }
   const L = JAWAB_LIMITS;
   if (blob.size > L.maxImageBytes) throw new Error('Hasil crop terlalu besar.');
+  /* Thumbnail dibuat sebelum menyimpan, jadi kegagalannya tidak meninggalkan draft atau blob. */
+  const thumb = await makeThumbDataUrl(blob, 480);
   const blobId = jawabGenId();
-  await JawabStore.putBlob(blobId, 'image/jpeg', blob);
   const now = jawabNow();
   const id = jawabGenId();
-  await JawabStore.addSnippet({
+  /* Blob dan snippet disimpan dalam satu transaksi. */
+  await JawabStore.addImageSnippet({
     id: id, type: 'image',
     title: 'Tangkapan ' + new Date(now).toLocaleString('id-ID'),
     content: '', imageBlobId: blobId, language: '', tags: [],
@@ -599,8 +627,7 @@ async function handleCapture(sender, msg) {
     sourceUrl: (typeof tab.url === 'string' && jawabIsHttpUrl(tab.url)) ? tab.url : '',
     sourceTitle: typeof tab.title === 'string' ? tab.title.slice(0, 200) : '',
     status: 'draft', createdAt: now, updatedAt: now, aiResults: []
-  });
-  const thumb = await makeThumbDataUrl(blob, 480);
+  }, 'image/jpeg', blob);
   return { id: id, blobId: blobId, thumb: thumb };
 }
 
@@ -734,7 +761,7 @@ async function handleOneShot(msg, sender) {
     }
     case 'ui-pref-get': {
       /* allowlist: hanya posisi + opasitas tombol gunting + opasitas panel, bukan seluruh settings */
-      const v = await chrome.storage.local.get(['jawabBtnLeft', 'jawabBtnTop', 'jawabCutOpacity', 'jawabPanelOpacity']);
+      const v = await chrome.storage.local.get(['jawabBtnLeft', 'jawabBtnTop', 'jawabCutOpacity', 'jawabPanelOpacity', 'jawabCaptureAutoAnswer']);
       let op = Number(v.jawabCutOpacity);
       if (!isFinite(op)) op = 0.6;
       op = Math.min(1, Math.max(0.2, op));
@@ -745,7 +772,8 @@ async function handleOneShot(msg, sender) {
         btnLeft: (typeof v.jawabBtnLeft === 'number') ? v.jawabBtnLeft : null,
         btnTop: (typeof v.jawabBtnTop === 'number') ? v.jawabBtnTop : null,
         cutOpacity: op,
-        panelAlpha: pa
+        panelAlpha: pa,
+        captureAutoAnswer: v.jawabCaptureAutoAnswer === true
       };
     }
     case 'ui-pref-set': {

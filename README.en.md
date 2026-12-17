@@ -6,19 +6,19 @@ Jawab is a Chrome Extension (Manifest V3, vanilla JS/HTML/CSS, no build step) th
 
 Jawab started as a tool for reading technical documentation, articles, study material, and error messages while coding, without copying and pasting back and forth into a chatbot. It is designed as a reading assistant that gives explanations, not as a tool for completing exams or graded assignments.
 
-There is no permanent chat, no permanent sidebar, no account, and no telemetry. AI requests only run when you press a process button.
+There is no permanent chat, no permanent sidebar, no account, and no telemetry. By default, AI requests run when you press a process button.
 
-Current version: **v0.3.8**.
+Current version: **v0.3.9**.
 
 ## Features
 
 - **Select text or code**: explain, summarize, translate, save, or copy without leaving the page.
-- **Capture a page region**: take part of a page as an image, preview it, then explain, summarize, translate, extract its text, save it, or download it.
+- **Capture a page region**: take part of a page as an image, preview it, then explain, summarize, translate, extract its text, save it, or download it. Optional automatic answering after capture is available in Settings.
 - **Custom questions**: ask something specific about the selected text or image.
 - **Follow-up questions**: after the first answer, keep the conversation going in the same panel without selecting again. The snippet/image context and previous answers are carried along.
 - **Local library**: save text, code, and image snippets with search, filters, favorites, editing, deletion, copying, downloads, AI reprocessing, and JSON export/import.
 - **Bring your own key**: use your own official API key from Google Gemini, OpenAI, or Anthropic Claude. Custom OpenAI-compatible endpoints are also supported for advanced use.
-- **Local and private**: snippets stay in your browser. Text or images are only sent to your chosen provider when you press an AI process button.
+- **Local storage**: snippets stay in your browser. By default, text or images are only sent to your chosen provider when you press an AI process button.
 
 ## Tutorial
 
@@ -74,7 +74,7 @@ This is useful for diagrams, tables, error messages, slides, and page content th
 4. Choose **Jelaskan** (Explain), **Ringkas** (Summarize), **Terjemahkan** (Translate), or **Ekstrak Teks** (Extract Text). You can also write a custom question about the image.
 5. Choose **Simpan** (Save) to put the capture in your library, or **Unduh** (Download) to save it as a JPG file.
 
-This mode requires a model that supports image input (vision).
+This mode requires a model that supports image input (vision). By default, captures are previewed first. In Settings > Capture, enable **Answer questions right after capture** to send each successful capture to your selected provider automatically. This may use quota or incur charges.
 
 ### 5. Save and revisit snippets in the Library
 
@@ -109,7 +109,7 @@ Current default models: OpenAI `gpt-4o-mini`, Anthropic `claude-sonnet-5`, and G
 ## Privacy and permissions
 
 - Snippets and images are stored locally in IndexedDB under the extension origin. Jawab has no cloud sync.
-- Text or captured images are only sent to your chosen provider when you press an AI process button.
+- By default, text or images are sent to your chosen provider when you press an AI process button. If automatic answering after capture is enabled, each captured image is sent immediately after a successful capture. This may use quota or incur charges.
 - API keys are stored in `chrome.storage.local`. This is not an encrypted vault, so anyone with access to the browser profile can read them. Do not install Jawab with a personal key on a shared computer.
 - The `storage` permission is used for settings and appearance preferences, restricted to trusted extension contexts.
 - The `activeTab` and `scripting` permissions are used for region capture and content script injection when the extension is activated from the toolbar.

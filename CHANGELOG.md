@@ -1,5 +1,16 @@
 # CHANGELOG Jawab
 
+## v0.3.9 - 2026-12-17
+
+- Opsi baru di Pengaturan > Potret area: **Langsung jawab soal setelah potret** (default mati). Saat aktif, capture yang berhasil langsung dikirim ke provider terpilih dengan aksi Jawab Soal; Pengaturan menjelaskan pengiriman gambar dan potensi biaya/kuota. Berlaku tanpa reload tab.
+- Capture lebih ketat: tolak bila tab tidak aktif, pengguna pindah tab (termasuk bolak-balik), atau URL tab berubah selama memotret. Thumbnail dibuat sebelum penyimpanan; blob dan snippet disimpan lewat `JawabStore.addImageSnippet()` dalam satu transaksi sehingga kegagalan tidak meninggalkan data yatim.
+- Batas panjang pertanyaan (4000 karakter) kini dicek di background untuk request teks dan gambar.
+- Import JSON: satu transaksi atomik dengan rollback, remap ID bentrok untuk blob, validasi dataUrl/MIME/base64 lebih ketat.
+- Settings: Simpan hanya menulis konfigurasi provider aktif (key provider lain tidak tersentuh), input yang belum disimpan tetap ada saat berpindah provider, tombol dinonaktifkan selama load/simpan.
+- Library: panel AI memakai `<dialog>` native (Escape menghentikan request, fokus pulih), status koneksi terputus ditampilkan, operasi gagal memberi toast error.
+- Aksesibilitas: target klik minimal 44px, focus indicator terlihat, label form di panel content script, `aria-live` untuk status, `prefers-reduced-motion` dihormati di halaman extension.
+- Regression test: 73 kasus di `tests/run-tests.js` plus `storage-tests.js`, `options-tests.js`, `content-tests.js` (mock, tanpa API asli).
+
 ## v0.3.8 - 2026-12-17
 
 Follow-up tanya lanjut di panel: setelah jawaban pertama selesai, muncul input "Tanya lanjut" di panel teks dan gambar. Pertanyaan lanjutan membawa konteks snippet/gambar dan jawaban sebelumnya, thread percakapan tampil di panel, dan konteks dibatasi (turn pertama plus turn terakhir) agar request tidak membengkak. Berlaku untuk semua provider (OpenAI/Custom/Anthropic streaming, Gemini non-streaming). Regression test: sanitasi history dan payload follow-up lewat port (59 test lulus).

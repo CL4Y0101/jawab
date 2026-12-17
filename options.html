@@ -6,110 +6,110 @@
 <title>Jawab - Pengaturan</title>
 <style>
   :root{
-    --bg:#111118; --card:#1b1b26; --text:#eceaf4; --muted:#9aa0b4;
-    --border:#2c2c3a; --accent:#c9c9d6; --accent-soft:#26262f; --accent-border:#3a3a4d;
-    --ok:#4ade80; --ok-bg:#14281a; --err:#f87171; --err-bg:#2a1414;
-    --warn-bg:#2a2111; --warn-border:#92600a;
+    --bg:#101116; --surface:#181a23; --surface-raised:#20232f; --field:#101116;
+    --text:#f1f1f5; --muted:#aeb4c8; --border:#7d8399; --accent:#9ca3ff;
+    --accent-soft:#252944; --ok:#4ade80; --ok-bg:#14281a; --err:#f87171; --err-bg:#2a1414;
+    --warn:#d9a441; --warn-bg:#2a2111; --warn-border:#d9a441;
     color-scheme:dark;
   }
   *{box-sizing:border-box}
-  body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text);
-    margin:0;padding:32px 20px 64px;line-height:1.55;}
-  .wrap{max-width:680px;margin:0 auto;}
-  header{display:flex;align-items:center;gap:14px;margin-bottom:6px;}
-  header img{width:52px;height:52px;border-radius:14px;}
-  h1{font-size:22px;margin:0;}
-  .sub{color:var(--muted);font-size:13.5px;margin:0 0 20px;}
-  .note{background:var(--warn-bg);border:1px solid var(--warn-border);border-radius:12px;
-    padding:12px 16px;font-size:13px;margin-bottom:22px;color:var(--text);}
-  h2{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:24px 0 10px;}
+  body{margin:0;padding:42px 24px 72px;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere;}
+  .wrap{max-width:780px;min-width:0;margin:0 auto;}
+  header{display:flex;align-items:center;gap:14px;padding-bottom:24px;border-bottom:1px solid var(--border);}
+  header img{width:48px;height:48px;border-radius:12px;}
+  h1{margin:0;font-size:24px;line-height:1.1;letter-spacing:-.02em;}
+  .sub{margin:4px 0 0;color:var(--muted);font-size:14px;}
+  /* Lembar konfigurasi: aksen hanya menandai pilihan provider dan aksi Simpan. */
+  .note{margin:20px 0 30px;padding:14px 16px;background:var(--surface);border-left:3px solid var(--accent);font-size:13px;color:var(--muted);}
+  .note b{color:var(--text);}
+  h2{margin:34px 0 10px;color:var(--text);font-size:15px;line-height:1.3;font-weight:700;letter-spacing:0;}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
-  @media (max-width:560px){.grid{grid-template-columns:1fr;}}
-  .prov{background:var(--card);border:2px solid var(--border);border-radius:14px;padding:14px 16px;
-    cursor:pointer;transition:border-color .15s, box-shadow .15s;position:relative;}
-  .prov:hover{border-color:var(--accent-border);}
-  .prov.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);}
-  .prov h3{margin:0 0 2px;font-size:15px;display:flex;align-items:center;gap:8px;}
-  .prov p{margin:0;font-size:12.5px;color:var(--muted);}
-  .badge{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:20px;white-space:nowrap;}
+  .prov{position:relative;width:100%;min-height:124px;padding:16px 48px 16px 16px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);font:inherit;text-align:left;cursor:pointer;transition:background .14s ease,border-color .14s ease,transform .14s ease;}
+  .prov:hover{background:var(--surface-raised);border-color:var(--accent);}
+  .prov:active{transform:translateY(1px);}
+  .prov.sel{border:2px solid var(--accent);padding:15px 47px 15px 15px;background:var(--surface-raised);}
+  .prov-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:15px;font-weight:750;line-height:1.25;}
+  .prov-desc{display:block;margin-top:8px;color:var(--muted);font-size:12.5px;line-height:1.5;}
+  .badge{padding:2px 7px;border-radius:4px;font-size:10.5px;font-weight:700;line-height:1.4;white-space:nowrap;}
   .b-free{background:var(--ok-bg);color:var(--ok);}
-  .b-pay{background:var(--accent-soft);color:var(--accent);}
-  .b-own{background:var(--accent-soft);color:var(--accent);}
-  .check{position:absolute;top:12px;right:12px;width:20px;height:20px;border-radius:50%;
-    border:2px solid var(--border);display:flex;align-items:center;justify-content:center;
-    font-size:12px;color:#14141c;}
+  .b-pay,.b-own{background:var(--accent-soft);color:#c8ccff;}
+  .check{position:absolute;top:16px;right:16px;width:20px;height:20px;border:1px solid var(--border);border-radius:50%;display:flex;align-items:center;justify-content:center;color:#101116;font-size:12px;}
   .prov.sel .check{background:var(--accent);border-color:var(--accent);}
   .prov.sel .check::after{content:"✓";}
-  .fields{background:var(--card);border:1px solid var(--border);border-radius:14px;
-    padding:16px;margin-top:10px;}
-  label{display:block;font-size:12.5px;font-weight:600;margin:12px 0 4px;}
+  .fields{margin-top:10px;padding:18px;background:var(--surface);border:1px solid var(--border);border-radius:10px;}
+  label{display:block;margin:16px 0 6px;font-size:13px;font-weight:700;}
   label:first-child{margin-top:0;}
-  input[type=text],input[type=password],textarea{width:100%;border:1px solid var(--border);
-    border-radius:10px;padding:9px 12px;font-size:13.5px;font-family:inherit;
-    background:var(--bg);color:var(--text);outline:none;}
-  input:focus,textarea:focus{border-color:var(--accent);}
-  textarea{min-height:96px;resize:vertical;}
-  .hint{font-size:11.5px;color:var(--muted);margin-top:4px;}
-  .httpwarn{display:none;background:var(--warn-bg);border:1px solid var(--warn-border);
-    border-radius:10px;padding:10px 14px;font-size:12.5px;margin-top:10px;}
+  label[for],input[type=checkbox],input[type=range],a[href]{cursor:pointer;}
+  input[type=text],input[type=password],textarea{width:100%;min-width:0;border:1px solid var(--border);border-radius:7px;padding:10px 12px;background:var(--field);color:var(--text);font:inherit;font-size:14px;}
+  input[type=text],input[type=password]{min-height:44px;}
+  textarea{min-height:112px;resize:vertical;}
+  input[type=checkbox]{width:20px;height:20px;flex:0 0 auto;accent-color:var(--accent);}
+  input[type=range]{width:100%;min-height:44px;accent-color:var(--accent);}
+  :focus-visible{outline:3px solid var(--accent);outline-offset:3px;}
+  .hint{margin-top:5px;color:var(--muted);font-size:12.5px;line-height:1.5;}
+  .httpwarn{display:none;margin-top:12px;padding:12px 14px;border:1px solid var(--warn-border);border-radius:7px;background:var(--warn-bg);font-size:13px;}
+  .httpwarn b{color:var(--warn);}
   .httpwarn.show{display:block;}
-  .actions{display:flex;gap:10px;align-items:center;margin-top:18px;flex-wrap:wrap;}
-  #save{background:var(--accent);color:#14141c;border:none;border-radius:12px;padding:11px 30px;
-    font-size:14px;font-weight:700;cursor:pointer;}
-  #save:hover{filter:brightness(.93);}
-  #test,#testVision{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:12px;
-    padding:11px 20px;font-size:14px;font-weight:600;cursor:pointer;}
-  #test:hover,#testVision:hover{border-color:var(--accent);}
-  #test:disabled,#testVision:disabled{opacity:.55;cursor:default;}
-  .status{font-size:13px;font-weight:600;}
-  .status.ok{color:var(--ok);}
-  .status.err{color:var(--err);}
-  #testResult{font-size:12.5px;margin-top:10px;padding:10px 14px;border-radius:10px;display:none;}
+  .actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:20px;padding-top:20px;border-top:1px solid var(--border);}
+  button{min-height:44px;border-radius:7px;padding:10px 16px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:700 14px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;}
+  button:hover{background:var(--surface-raised);border-color:var(--accent);}
+  button:active{transform:translateY(1px);}
+  #save{padding-inline:22px;background:var(--accent);border-color:var(--accent);color:#101116;}
+  #save:hover{filter:brightness(1.07);}
+  button:disabled{opacity:.55;cursor:not-allowed;}
+  .status{min-height:22px;font-size:13px;font-weight:700;}
+  .status.ok{color:var(--ok);}.status.err{color:var(--err);}
+  #testResult{display:none;margin-top:12px;padding:12px 14px;border-radius:7px;font-size:13px;}
   #testResult.ok{display:block;background:var(--ok-bg);color:var(--ok);}
   #testResult.err{display:block;background:var(--err-bg);color:var(--err);}
-  .links{margin-top:24px;font-size:13px;}
-  .links a{color:var(--accent);}
-  footer{margin-top:36px;font-size:12px;color:var(--muted);text-align:center;}
+  .check-label{display:flex;align-items:flex-start;gap:10px;min-height:44px;margin:0;font-size:14px;cursor:pointer;}
+  .auto-note{margin:8px 0 0 30px;}
+  .links{margin-top:22px;font-size:14px;}
+  .links a{display:inline-flex;align-items:center;min-height:44px;color:#c8ccff;font-weight:700;}
+  footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);color:var(--muted);font-size:12px;text-align:left;}
+  @media (max-width:620px){body{padding:28px 16px 48px}.grid{grid-template-columns:1fr}.prov{min-height:108px}.actions>*{flex:1 1 auto}.status{width:100%}}
+  @media (max-width:400px){header{align-items:flex-start}.actions>*{width:100%}.auto-note{margin-left:0}}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important;}}
 </style>
 </head>
 <body>
-<div class="wrap">
+<main class="wrap">
   <header>
-    <img id="logo" src="icons/icon128.png" alt="Logo Jawab">
+    <img id="logo" src="icons/icon128.png" width="52" height="52" alt="Logo Jawab">
     <div>
       <h1>Jawab</h1>
-      <p class="sub" style="margin:0">AI Snippet Answer — pengaturan provider</p>
+      <p class="sub" style="margin:0">AI Snippet Answer: pengaturan provider</p>
     </div>
   </header>
 
   <div class="note">
     Catatan jujur: tidak ada "login dengan akun ChatGPT / Claude / Gemini" yang resmi untuk extension pihak ketiga.
     Yang dipakai adalah <b>API key resmi</b> masing-masing provider, atau <b>endpoint custom</b> milikmu sendiri (misalnya 9Router).
-    Semua key tersimpan lokal di browser ini saja (bukan encrypted vault — siapa pun yang memegang laptop bisa membacanya).
+    Semua key tersimpan lokal di browser ini saja (bukan encrypted vault, siapa pun yang memegang laptop bisa membacanya).
   </div>
 
   <h2>1. Pilih provider</h2>
   <div class="grid">
-    <div class="prov" data-p="custom" role="button" tabindex="0">
-      <div class="check"></div>
-      <h3>Custom <span class="badge b-own">milik sendiri</span></h3>
-      <p>Endpoint OpenAI-compatible apa pun. Mode potret area butuh model yang mendukung gambar (vision).</p>
-    </div>
-    <div class="prov" data-p="gemini" role="button" tabindex="0">
-      <div class="check"></div>
-      <h3>Google Gemini <span class="badge b-free">ada free tier</span></h3>
-      <p>API key gratis dari Google AI Studio.</p>
-    </div>
-    <div class="prov" data-p="openai" role="button" tabindex="0">
-      <div class="check"></div>
-      <h3>OpenAI <span class="badge b-pay">bayar</span></h3>
-      <p>API key dari platform.openai.com.</p>
-    </div>
-    <div class="prov" data-p="anthropic" role="button" tabindex="0">
-      <div class="check"></div>
-      <h3>Anthropic Claude <span class="badge b-pay">bayar</span></h3>
-      <p>API key dari console.anthropic.com.</p>
-    </div>
+    <button type="button" class="prov" data-p="custom" aria-pressed="false">
+      <span class="check" aria-hidden="true"></span>
+      <span class="prov-title">Custom <span class="badge b-own">milik sendiri</span></span>
+      <span class="prov-desc">Endpoint OpenAI-compatible apa pun. Mode potret area butuh model yang mendukung gambar (vision).</span>
+    </button>
+    <button type="button" class="prov" data-p="gemini" aria-pressed="false">
+      <span class="check" aria-hidden="true"></span>
+      <span class="prov-title">Google Gemini <span class="badge b-free">ada free tier</span></span>
+      <span class="prov-desc">API key gratis dari Google AI Studio.</span>
+    </button>
+    <button type="button" class="prov" data-p="openai" aria-pressed="false">
+      <span class="check" aria-hidden="true"></span>
+      <span class="prov-title">OpenAI <span class="badge b-pay">bayar</span></span>
+      <span class="prov-desc">API key dari platform.openai.com.</span>
+    </button>
+    <button type="button" class="prov" data-p="anthropic" aria-pressed="false">
+      <span class="check" aria-hidden="true"></span>
+      <span class="prov-title">Anthropic Claude <span class="badge b-pay">bayar</span></span>
+      <span class="prov-desc">API key dari console.anthropic.com.</span>
+    </button>
   </div>
 
   <h2>2. Isi kredensial</h2>
@@ -122,29 +122,38 @@
     <div class="hint">Instruksi gaya jawaban yang dipakai untuk semua provider.</div>
   </div>
 
+  <h2>4. Potret area</h2>
+  <div class="fields">
+    <label class="check-label" for="captureAutoAnswer">
+      <input type="checkbox" id="captureAutoAnswer">
+      <span>Langsung jawab soal setelah potret</span>
+    </label>
+    <p class="hint auto-note">Jika diaktifkan, gambar area yang dipotret otomatis dikirim ke provider terpilih untuk dijawab. Tindakan ini dapat memakai kuota atau menimbulkan biaya. Seleksi teks tidak terpengaruh.</p>
+  </div>
+
   <div class="actions">
     <button id="save">Simpan</button>
     <button id="test">Tes koneksi (teks)</button>
     <button id="testVision">Tes vision (gambar)</button>
-    <span class="status" id="status"></span>
+    <span class="status" id="status" role="status" aria-live="polite"></span>
   </div>
   <div class="hint" style="margin-top:8px">Tes memakai API sungguhan dan bisa kena biaya/kuota. "Tes koneksi" hanya membuktikan teks; "Tes vision" membuktikan model bisa membaca gambar.</div>
-  <div id="testResult"></div>
+  <div id="testResult" role="status" aria-live="polite"></div>
 
-  <h2>4. Pintasan</h2>
+  <h2>5. Pintasan</h2>
   <div class="fields">
     <div class="hint">Potret area: klik ikon Jawab di toolbar, klik tombol gunting di halaman, atau shortcut keyboard.</div>
     <div class="hint">Buka Library: shortcut keyboard. Atur/ubah shortcut di <b>chrome://extensions/shortcuts</b> (Chrome memilih default bila konflik).</div>
   </div>
 
-  <h2>5. Tampilan</h2>
+  <h2>6. Tampilan</h2>
   <div class="fields">
     <label for="cutOpacity">Opasitas tombol gunting</label>
     <input type="range" id="cutOpacity" min="20" max="100" step="5" value="60" style="width:100%">
-    <div class="hint"><span id="cutOpacityVal">60</span>% — makin kecil makin menyamar di halaman gelap. Arahkan kursor ke tombol untuk melihatnya jelas. Berlaku langsung di tab yang sudah terbuka.</div>
+    <div class="hint"><span id="cutOpacityVal">60</span>%. Makin kecil makin menyamar di halaman gelap. Arahkan kursor ke tombol untuk melihatnya jelas. Berlaku langsung di tab yang sudah terbuka.</div>
     <label for="panelOpacity">Opasitas panel popup</label>
     <input type="range" id="panelOpacity" min="50" max="100" step="5" value="85" style="width:100%">
-    <div class="hint"><span id="panelOpacityVal">85</span>% — panel dibuat sedikit transparan agar menyatu dengan halaman. Berlaku langsung di tab yang sudah terbuka.</div>
+    <div class="hint"><span id="panelOpacityVal">85</span>%. Panel dibuat sedikit transparan agar menyatu dengan halaman. Berlaku langsung di tab yang sudah terbuka.</div>
   </div>
 
   <div class="links">
@@ -152,7 +161,7 @@
   </div>
 
   <footer id="footer">Jawab</footer>
-</div>
+</main>
 <script src="defaults.js"></script>
 <script src="options.js"></script>
 </body>

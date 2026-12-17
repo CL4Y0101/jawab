@@ -5,7 +5,13 @@
 (function () {
   'use strict';
 
-  const state = { provider: 'custom', ackedHttpHosts: [] };
+  const PROVIDER_FIELDS = {
+    custom: ['customUrl', 'customKey', 'customModel'],
+    openai: ['openaiKey', 'openaiModel'],
+    anthropic: ['anthropicKey', 'anthropicModel'],
+    gemini: ['geminiKey', 'geminiModel']
+  };
+  const state = { provider: 'custom', ackedHttpHosts: [], configs: {}, httpAck: false, ready: false };
 
   const $ = (id) => document.getElementById(id);
   const val = (id) => { const e = $(id); return e ? e.value : ''; };
@@ -24,7 +30,7 @@
     let html = '';
     if (state.provider === 'custom') {
       html += fieldRow('f-customUrl', 'Base URL endpoint', 'text',
-        'cth: https://api.contoh.com/v1 — tanpa /chat/completions di akhir. Key boleh kosong bila endpoint tidak butuh.');
+        'cth: https://api.contoh.com/v1, tanpa /chat/completions di akhir. Key boleh kosong bila endpoint tidak butuh.');
       html += '<div class="httpwarn" id="httpWarn"><b>HTTP tidak terenkripsi.</b> Key dan isi request bisa disadap di jaringan. ' +
         'Hanya untuk endpoint lokal/pribadi.<br><label style="margin-top:6px;font-weight:400">' +
         '<input type="checkbox" id="httpAck" style="width:auto"> Saya paham risikonya, lanjutkan dengan HTTP.</label></div>';
@@ -62,7 +68,19 @@
     });
   }
 
+  function stashCurrentProvider() {
+    const cfg = state.configs[state.provider] || {};
+    for (const key of PROVIDER_FIELDS[state.provider]) {
+      const input = $('f-' + key);
+      if (input) cfg[key] = input.value;
+    }
+    if ($('httpAck')) state.httpAck = $('httpAck').checked;
+    state.configs[state.provider] = cfg;
+  }
+
   function selectProvider(p) {
+    if (!state.ready || !Object.hasOwn(PROVIDER_FIELDS, p) || p === state.provider) return;
+    stashCurrentProvider();
     state.provider = p;
     renderProviderCards();
     fillForm();
@@ -71,13 +89,21 @@
   /* ---------- load / fill ---------- */
 
   async function load() {
-    const keys = Object.keys(JAWAB_DEFAULTS).concat(['jawabAckedHttp', 'jawabCutOpacity', 'jawabPanelOpacity']);
+    const keys = Object.keys(JAWAB_DEFAULTS).concat(['jawabAckedHttp', 'jawabCutOpacity', 'jawabPanelOpacity', 'jawabCaptureAutoAnswer']);
     const v = await chrome.storage.local.get(keys);
-    state.provider = v.provider || JAWAB_DEFAULTS.provider;
+    state.provider = Object.hasOwn(PROVIDER_FIELDS, v.provider) ? v.provider : JAWAB_DEFAULTS.provider;
     state.ackedHttpHosts = Array.isArray(v.jawabAckedHttp) ? v.jawabAckedHttp : [];
+    for (const provider of Object.keys(PROVIDER_FIELDS)) {
+      const cfg = {};
+      for (const key of PROVIDER_FIELDS[provider]) {
+        cfg[key] = typeof v[key] === 'string' ? v[key] : (JAWAB_DEFAULTS[key] || '');
+      }
+      state.configs[provider] = cfg;
+    }
     renderProviderCards();
-    fillForm(v);
+    fillForm();
     $('systemPrompt').value = (typeof v.systemPrompt === 'string') ? v.systemPrompt : JAWAB_DEFAULTS.systemPrompt;
+    $('captureAutoAnswer').checked = v.jawabCaptureAutoAnswer === true;
     const opRaw = Number(v.jawabCutOpacity);
     const opPct = isFinite(opRaw) ? Math.min(100, Math.max(20, Math.round(opRaw * 100))) : 60;
     $('cutOpacity').value = String(opPct);
@@ -87,39 +113,36 @@
     $('panelOpacity').value = String(paPct);
     $('panelOpacityVal').textContent = String(paPct);
     $('footer').textContent = 'Jawab v' + chrome.runtime.getManifest().version +
-      ' — seleksi teks/kode atau potret area, simpan ke Library, proses dengan AI saat diminta.';
+      '. Seleksi teks/kode atau potret area, simpan ke Library, proses dengan AI saat diminta.';
     const logo = $('logo');
     logo.addEventListener('error', () => { logo.style.display = 'none'; });
+    state.ready = true;
+    setLoading(false);
   }
 
-  function fillForm(v) {
-    v = v || {};
+  function fillForm() {
     renderFields();
-    const set = (id, value, def) => {
-      const e = $(id);
-      if (e) e.value = (typeof value === 'string') ? value : (def || '');
-    };
-    set('f-customUrl', v.customUrl, JAWAB_DEFAULTS.customUrl);
-    set('f-customKey', v.customKey, '');
-    set('f-customModel', v.customModel, JAWAB_DEFAULTS.customModel);
-    set('f-openaiKey', v.openaiKey, '');
-    set('f-openaiModel', v.openaiModel, JAWAB_DEFAULTS.openaiModel);
-    set('f-anthropicKey', v.anthropicKey, '');
-    set('f-anthropicModel', v.anthropicModel, JAWAB_DEFAULTS.anthropicModel);
-    set('f-geminiKey', v.geminiKey, '');
-    set('f-geminiModel', v.geminiModel, JAWAB_DEFAULTS.geminiModel);
+    const cfg = state.configs[state.provider];
+    for (const key of PROVIDER_FIELDS[state.provider]) {
+      const input = $('f-' + key);
+      if (input) input.value = cfg[key];
+    }
+    if ($('httpAck')) $('httpAck').checked = state.httpAck;
     updateHttpWarn();
   }
 
   function currentFormCfg() {
-    return {
+    stashCurrentProvider();
+    const cfg = {
       provider: state.provider,
-      openaiKey: val('f-openaiKey'), openaiModel: val('f-openaiModel').trim(),
-      anthropicKey: val('f-anthropicKey'), anthropicModel: val('f-anthropicModel').trim(),
-      geminiKey: val('f-geminiKey'), geminiModel: val('f-geminiModel').trim(),
-      customUrl: val('f-customUrl').trim(), customKey: val('f-customKey'), customModel: val('f-customModel').trim(),
-      systemPrompt: val('systemPrompt')
+      systemPrompt: val('systemPrompt'),
+      jawabCaptureAutoAnswer: $('captureAutoAnswer').checked
     };
+    for (const key of PROVIDER_FIELDS[state.provider]) {
+      const value = state.configs[state.provider][key];
+      cfg[key] = key.endsWith('Key') ? value : value.trim();
+    }
+    return cfg;
   }
 
   /* ---------- validasi ---------- */
@@ -198,10 +221,12 @@
   /* ---------- aksi ---------- */
 
   async function onSave() {
+    if (!state.ready || $('save').disabled) return;
     setStatus('', true);
     const cfg = currentFormCfg();
     const errors = validate(cfg);
     if (errors.length) { setStatus(errors[0], false); return; }
+    $('save').disabled = true;
     try {
       if (cfg.provider === 'custom') {
         const ackErr = checkHttpAck(cfg);
@@ -210,25 +235,23 @@
       }
       const toSave = {
         provider: cfg.provider,
-        openaiKey: cfg.openaiKey, openaiModel: cfg.openaiModel,
-        anthropicKey: cfg.anthropicKey, anthropicModel: cfg.anthropicModel,
-        geminiKey: cfg.geminiKey, geminiModel: cfg.geminiModel,
-        customUrl: cfg.customUrl, customKey: cfg.customKey, customModel: cfg.customModel,
-        systemPrompt: cfg.systemPrompt
+        systemPrompt: cfg.systemPrompt,
+        jawabCaptureAutoAnswer: cfg.jawabCaptureAutoAnswer
       };
+      for (const key of PROVIDER_FIELDS[cfg.provider]) toSave[key] = cfg[key];
       if (cfg.provider === 'custom') {
-        try {
-          const u = new URL(cfg.customUrl);
-          if (u.protocol === 'http:' && state.ackedHttpHosts.indexOf(u.host) === -1) {
-            state.ackedHttpHosts.push(u.host);
-            toSave.jawabAckedHttp = state.ackedHttpHosts;
-          }
-        } catch (e) {}
+        const u = new URL(cfg.customUrl);
+        if (u.protocol === 'http:' && state.ackedHttpHosts.indexOf(u.host) === -1) {
+          toSave.jawabAckedHttp = state.ackedHttpHosts.concat(u.host);
+        }
       }
       await chrome.storage.local.set(toSave);
+      if (toSave.jawabAckedHttp) state.ackedHttpHosts = toSave.jawabAckedHttp;
       setStatus('Tersimpan.', true);
     } catch (e) {
       setStatus(e.message || String(e), false);
+    } finally {
+      $('save').disabled = false;
     }
   }
 
@@ -245,6 +268,7 @@
   }
 
   async function onTest(isVision) {
+    if (!state.ready) return;
     setStatus('', true);
     $('testResult').style.display = 'none';
     const cfg = currentFormCfg();
@@ -287,22 +311,29 @@
 
   /* ---------- init ---------- */
 
+  function setLoading(loading) {
+    document.querySelectorAll('.prov').forEach((card) => { card.disabled = loading; });
+    for (const id of ['save', 'test', 'testVision', 'systemPrompt', 'captureAutoAnswer', 'cutOpacity', 'panelOpacity']) {
+      $(id).disabled = loading;
+    }
+  }
+
+  setLoading(true);
   document.querySelectorAll('.prov').forEach((card) => {
     card.addEventListener('click', () => selectProvider(card.dataset.p));
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectProvider(card.dataset.p); }
-    });
   });
   $('save').addEventListener('click', onSave);
   $('cutOpacity').addEventListener('input', async (e) => {
     const pct = Number(e.target.value);
     $('cutOpacityVal').textContent = String(pct);
-    try { await chrome.storage.local.set({ jawabCutOpacity: pct / 100 }); } catch (err) {}
+    try { await chrome.storage.local.set({ jawabCutOpacity: pct / 100 }); }
+    catch (err) { setStatus('Gagal menyimpan opasitas: ' + err.message, false); }
   });
   $('panelOpacity').addEventListener('input', async (e) => {
     const pct = Number(e.target.value);
     $('panelOpacityVal').textContent = String(pct);
-    try { await chrome.storage.local.set({ jawabPanelOpacity: pct / 100 }); } catch (err) {}
+    try { await chrome.storage.local.set({ jawabPanelOpacity: pct / 100 }); }
+    catch (err) { setStatus('Gagal menyimpan opasitas: ' + err.message, false); }
   });
   $('test').addEventListener('click', () => onTest(false));
   $('testVision').addEventListener('click', () => onTest(true));
