@@ -8,13 +8,14 @@ Jawab started as a tool for reading technical documentation, articles, study mat
 
 There is no permanent chat, no permanent sidebar, no account, and no telemetry. AI requests only run when you press a process button.
 
-Current version: **v0.3.7**.
+Current version: **v0.3.8**.
 
 ## Features
 
 - **Select text or code**: explain, summarize, translate, save, or copy without leaving the page.
 - **Capture a page region**: take part of a page as an image, preview it, then explain, summarize, translate, extract its text, save it, or download it.
 - **Custom questions**: ask something specific about the selected text or image.
+- **Follow-up questions**: after the first answer, keep the conversation going in the same panel without selecting again. The snippet/image context and previous answers are carried along.
 - **Local library**: save text, code, and image snippets with search, filters, favorites, editing, deletion, copying, downloads, AI reprocessing, and JSON export/import.
 - **Bring your own key**: use your own official API key from Google Gemini, OpenAI, or Anthropic Claude. Custom OpenAI-compatible endpoints are also supported for advanced use.
 - **Local and private**: snippets stay in your browser. Text or images are only sent to your chosen provider when you press an AI process button.
@@ -59,6 +60,7 @@ Connection tests use the real API, so they may consume provider quota or cost.
 3. Click the **?** button that appears near the selection.
 4. Choose **Jelaskan** (Explain), **Ringkas** (Summarize), or **Terjemahkan** (Translate). You can also write your own question, such as "explain this with a simple example" or "which part matters most".
 5. Read the result in the small panel. Copy it if needed.
+6. Want to ask more? Use the **Tanya lanjut** (follow-up) box under the answer, for example "can you give an example" or "what does that part mean", then press Enter. No need to select again, the context is carried along.
 
 For code, use code mode and enter the language if Jawab does not recognize it, such as `js`, `python`, or `php`.
 

@@ -358,38 +358,69 @@ function blobToB64(blob) {
   });
 }
 
-async function runTextAsk(cfg, draft, question, action, onToken, signal) {
+function sanitizeHistory(history) {
+  if (!Array.isArray(history)) return [];
+  const out = [];
+  let total = 0;
+  for (const turn of history.slice(-12)) {
+    if (!turn || (turn.role !== 'user' && turn.role !== 'assistant')) continue;
+    if (typeof turn.text !== 'string') continue;
+    const text = turn.text.slice(0, 20000);
+    if (!text.trim()) continue;
+    if (total + text.length > 60000) break;
+    total += text.length;
+    out.push({ role: turn.role, text: text });
+  }
+  while (out.length && out[0].role !== 'user') out.shift();
+  return out;
+}
+
+function geminiHistoryContents(history) {
+  return history.map((turn) => ({
+    role: turn.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: turn.text }]
+  }));
+}
+
+async function runTextAsk(cfg, draft, question, action, onToken, signal, history) {
   const raw = draft.text || '';
   if (!raw.trim()) throw new Error('Teks kosong.');
   const L = JAWAB_LIMITS;
   if (raw.length > L.maxTextChars) {
     throw new Error('Teks terlalu besar (' + raw.length + ' karakter, maks ' + L.maxTextChars + '). Tidak dipotong diam-diam; seleksi lebih kecil.');
   }
-  const userText = buildTextPrompt(raw, action, question, draft.isCode, draft.language);
+  const hist = sanitizeHistory(history);
+  const followUp = hist.length > 0;
+  if (followUp && !(question || '').trim()) throw new Error('Pertanyaan lanjutan kosong.');
+  const userText = followUp
+    ? (question || '').trim()
+    : buildTextPrompt(raw, action, question, draft.isCode, draft.language);
+  const chatMessages = hist.map((turn) => ({ role: turn.role, content: turn.text }))
+    .concat([{ role: 'user', content: userText }]);
   const target = providerTarget(cfg);
   switch (target.provider) {
     case 'anthropic':
       if (!cfg.anthropicKey) throw new Error('API key Anthropic belum diisi di Pengaturan.');
-      await streamAnthropic({ apiKey: cfg.anthropicKey, model: target.model, system: cfg.systemPrompt, messages: [{ role: 'user', content: userText }], onToken, signal });
+      await streamAnthropic({ apiKey: cfg.anthropicKey, model: target.model, system: cfg.systemPrompt, messages: chatMessages, onToken, signal });
       break;
     case 'openai':
       if (!cfg.openaiKey) throw new Error('API key OpenAI belum diisi di Pengaturan.');
-      await streamOpenAICompatible({ url: 'https://api.openai.com/v1', apiKey: cfg.openaiKey, model: target.model, messages: [{ role: 'system', content: cfg.systemPrompt }, { role: 'user', content: userText }], onToken, signal });
+      await streamOpenAICompatible({ url: 'https://api.openai.com/v1', apiKey: cfg.openaiKey, model: target.model, messages: [{ role: 'system', content: cfg.systemPrompt }].concat(chatMessages), onToken, signal });
       break;
     case 'gemini':
       if (!cfg.geminiKey) throw new Error('API key Gemini belum diisi di Pengaturan.');
-      await askGemini({ apiKey: cfg.geminiKey, model: target.model, system: cfg.systemPrompt, contents: [{ parts: [{ text: userText }] }], onToken, signal });
+      await askGemini({ apiKey: cfg.geminiKey, model: target.model, system: cfg.systemPrompt, contents: geminiHistoryContents(hist).concat([{ role: 'user', parts: [{ text: userText }] }]), onToken, signal });
       break;
     case 'custom':
     default:
       if (!target.url) throw new Error('URL endpoint custom belum diisi di Pengaturan.');
-      await streamOpenAICompatible({ url: target.url, apiKey: cfg.customKey, model: target.model, messages: [{ role: 'system', content: cfg.systemPrompt }, { role: 'user', content: userText }], onToken, signal });
+      await streamOpenAICompatible({ url: target.url, apiKey: cfg.customKey, model: target.model, messages: [{ role: 'system', content: cfg.systemPrompt }].concat(chatMessages), onToken, signal });
       break;
   }
   return { provider: target.provider, model: target.model, prompt: userText, streamed: target.provider !== 'gemini' };
 }
 
-async function runImageAsk(cfg, imageId, question, action, onToken, signal) {
+async function runImageAsk(cfg, imageId, question, action, onToken, signal, history) {
   if (typeof imageId !== 'string' || !imageId) throw new Error('ID gambar tidak valid.');
   const rec = await JawabStore.getBlob(imageId);
   if (!rec || !rec.blob) throw new Error('Gambar tidak ditemukan (mungkin sudah dihapus). Potret lagi.');
@@ -397,7 +428,13 @@ async function runImageAsk(cfg, imageId, question, action, onToken, signal) {
   if (rec.blob.size > L.maxImageBytes) throw new Error('Gambar terlalu besar.');
   const b64 = await blobToB64(rec.blob);
   const mime = rec.mime || 'image/jpeg';
-  const prompt = buildImagePrompt(action, question);
+  const hist = sanitizeHistory(history);
+  const followUp = hist.length > 0;
+  if (followUp && !(question || '').trim()) throw new Error('Pertanyaan lanjutan kosong.');
+  const prompt = followUp
+    ? 'Jawab pertanyaan lanjutan berikut dalam Bahasa Indonesia dengan ringkas dan jelas. Gunakan gambar yang dilampirkan dan konteks percakapan sebelumnya.\n\nPertanyaan lanjutan: ' + (question || '').trim()
+    : buildImagePrompt(action, question);
+  const histMessages = hist.map((turn) => ({ role: turn.role, content: turn.text }));
   const target = providerTarget(cfg);
   switch (target.provider) {
     case 'anthropic': {
@@ -406,10 +443,10 @@ async function runImageAsk(cfg, imageId, question, action, onToken, signal) {
       await streamAnthropic({
         apiKey: cfg.anthropicKey, model: target.model,
         system: cfg.systemPrompt,
-        messages: [{ role: 'user', content: [
+        messages: histMessages.concat([{ role: 'user', content: [
           { type: 'image', source: { type: 'base64', media_type: mediaType, data: b64 } },
           { type: 'text', text: prompt }
-        ] }],
+        ] }]),
         onToken, signal
       });
       break;
@@ -418,13 +455,12 @@ async function runImageAsk(cfg, imageId, question, action, onToken, signal) {
       if (!cfg.openaiKey) throw new Error('API key OpenAI belum diisi di Pengaturan.');
       await streamOpenAICompatible({
         url: 'https://api.openai.com/v1', apiKey: cfg.openaiKey, model: target.model,
-        messages: [
-          { role: 'system', content: cfg.systemPrompt },
+        messages: [{ role: 'system', content: cfg.systemPrompt }].concat(histMessages).concat([
           { role: 'user', content: [
             { type: 'text', text: prompt },
             { type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + b64 } }
           ] }
-        ],
+        ]),
         onToken, signal
       });
       break;
@@ -432,7 +468,7 @@ async function runImageAsk(cfg, imageId, question, action, onToken, signal) {
       if (!cfg.geminiKey) throw new Error('API key Gemini belum diisi di Pengaturan.');
       await askGemini({
         apiKey: cfg.geminiKey, model: target.model, system: cfg.systemPrompt,
-        contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
+        contents: geminiHistoryContents(hist).concat([{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }]),
         onToken, signal
       });
       break;
@@ -441,13 +477,12 @@ async function runImageAsk(cfg, imageId, question, action, onToken, signal) {
       if (!target.url) throw new Error('URL endpoint custom belum diisi di Pengaturan.');
       await streamOpenAICompatible({
         url: target.url, apiKey: cfg.customKey, model: target.model,
-        messages: [
-          { role: 'system', content: cfg.systemPrompt },
+        messages: [{ role: 'system', content: cfg.systemPrompt }].concat(histMessages).concat([
           { role: 'user', content: [
             { type: 'text', text: prompt },
             { type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + b64 } }
           ] }
-        ],
+        ]),
         onToken, signal
       });
       break;
@@ -641,11 +676,11 @@ async function runDirectAsk(cfg, msg, onToken, signal, sender) {
   }
   if (draft.kind === 'text') {
     return runTextAsk(cfg, { text: draft.text, isCode: !!draft.isCode, language: draft.language || '' },
-      msg.question, msg.action || 'explain', onToken, signal);
+      msg.question, msg.action || 'explain', onToken, signal, msg.history);
   }
   /* image: tanpa gambar valid -> error jelas, jangan fallback ke teks */
   if (!draft.imageId) throw new Error('Gambar tidak valid. Potret lagi.');
-  return runImageAsk(cfg, draft.imageId, msg.question, msg.action || 'explain', onToken, signal);
+  return runImageAsk(cfg, draft.imageId, msg.question, msg.action || 'explain', onToken, signal, msg.history);
 }
 
 async function runSnippetAsk(cfg, msg, onToken, signal, sender) {
@@ -660,10 +695,10 @@ async function runSnippetAsk(cfg, msg, onToken, signal, sender) {
   const action = msg.action || 'explain';
   if (s.type === 'image') {
     if (!s.imageBlobId) throw new Error('Snippet gambar tidak punya blob.');
-    return runImageAsk(cfg, s.imageBlobId, msg.question, action, onToken, signal);
+    return runImageAsk(cfg, s.imageBlobId, msg.question, action, onToken, signal, msg.history);
   }
   return runTextAsk(cfg, { text: s.content, isCode: s.type === 'code', language: s.language || '' },
-    msg.question, action, onToken, signal);
+    msg.question, action, onToken, signal, msg.history);
 }
 
 /* ============ pesan sekali jalan ============ */

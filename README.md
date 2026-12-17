@@ -8,13 +8,14 @@ Awalnya Jawab dibuat untuk membaca dokumentasi teknis, artikel, materi belajar, 
 
 Tidak ada chat permanen, tidak ada sidebar permanen, tidak ada akun, dan tidak ada telemetry. Request AI hanya berjalan saat kamu menekan tombol proses.
 
-Versi saat ini: **v0.3.7**.
+Versi saat ini: **v0.3.8**.
 
 ## Fitur
 
 - **Seleksi teks/kode**: jelaskan, ringkas, terjemahkan, simpan, atau salin tanpa meninggalkan halaman.
 - **Potret area**: ambil bagian halaman sebagai gambar, periksa pratinjaunya, lalu jelaskan, ringkas, terjemahkan, ekstrak teksnya, simpan, atau unduh.
 - **Pertanyaan custom**: tanyakan hal spesifik tentang teks atau gambar yang dipilih.
+- **Tanya lanjut**: setelah jawaban pertama, lanjutkan percakapan di panel yang sama tanpa seleksi ulang. Konteks snippet/gambar dan jawaban sebelumnya ikut dibawa.
 - **Library lokal**: simpan snippet teks, kode, dan gambar. Ada pencarian, filter, favorit, edit, hapus, salin, unduh, proses AI ulang, serta export/import JSON.
 - **Bring your own key**: pakai API key resmi milikmu dari Google Gemini, OpenAI, atau Anthropic Claude. Endpoint Custom OpenAI-compatible juga didukung untuk penggunaan lanjutan.
 - **Lokal dan privat**: snippet tersimpan di browser. Teks atau gambar hanya dikirim ke provider pilihanmu saat kamu menekan tombol proses AI.
@@ -59,6 +60,7 @@ Tes koneksi memakai API sungguhan, jadi bisa memakai kuota atau biaya provider.
 3. Klik tombol **?** yang muncul di dekat seleksi.
 4. Pilih **Jelaskan**, **Ringkas**, atau **Terjemahkan**. Kamu juga bisa menulis pertanyaan sendiri, misalnya "jelaskan dengan contoh sederhana" atau "bagian mana yang paling penting".
 5. Baca hasilnya di panel kecil. Hasil bisa disalin bila perlu.
+6. Mau nanya lagi? Isi kolom **Tanya lanjut** di bawah jawaban, misalnya "contohnya gimana" atau "bagian itu maksudnya apa", lalu tekan Enter. Kamu tidak perlu seleksi ulang, konteksnya ikut dibawa.
 
 Untuk kode, gunakan mode kode dan isi bahasanya bila Jawab belum mengenalinya, misalnya `js`, `python`, atau `php`.
 

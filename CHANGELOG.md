@@ -1,5 +1,9 @@
 # CHANGELOG Jawab
 
+## v0.3.8 - 2026-12-17
+
+Follow-up tanya lanjut di panel: setelah jawaban pertama selesai, muncul input "Tanya lanjut" di panel teks dan gambar. Pertanyaan lanjutan membawa konteks snippet/gambar dan jawaban sebelumnya, thread percakapan tampil di panel, dan konteks dibatasi (turn pertama plus turn terakhir) agar request tidak membengkak. Berlaku untuk semua provider (OpenAI/Custom/Anthropic streaming, Gemini non-streaming). Regression test: sanitasi history dan payload follow-up lewat port (59 test lulus).
+
 ## v0.3.7 — 2026-10-13
 
 Tema stealth: seluruh UI extension (tombol ?/gunting, panel popup, halaman Settings & Library) lepas dari warna biru/indigo, diganti netral gelap agar menyamar di halaman mana pun. Opasitas panel kini bisa diatur (50-100%%, default 85%%) via Settings > Tampilan, berlaku langsung tanpa reload tab. Header panel tidak lagi solid berwarna; tombol aksi jadi abu gelap dengan hover terang.

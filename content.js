@@ -26,6 +26,8 @@
   let expectDisconnect = false;
   let captureSession = null; /* {overlay, rectEl, startX, startY, cancelled, ...listeners} */
   let currentAction = 'explain';
+  let conversation = []; /* [{role, text, display}] konteks follow-up panel ini */
+  let pendingTurn = null; /* turn user yang sedang menunggu jawaban */
 
   const MIN_SEL = 3;
 
@@ -74,6 +76,14 @@
     .jerr{background:#2a1414;color:#f87171;border:1px solid #7f1d1d;border-radius:8px;
       padding:8px 10px;font-size:12px;margin-bottom:8px;}
     .jload{color:#9aa0b4;font-size:12px;margin-bottom:8px;}
+    .jthread{margin-bottom:8px;}
+    .jthread:empty{display:none;}
+    .jturn{border-left:3px solid #3a3a4d;padding:4px 8px;margin-bottom:6px;font-size:12px;line-height:1.5;color:#c8c8d8;word-break:break-word;}
+    .jturn b{color:#eceaf4;}
+    .jturn p{margin:4px 0;}
+    .jfollow{display:flex;gap:6px;margin-bottom:8px;}
+    .jfollow .jinput{margin-bottom:0;flex:1;}
+    .jfollow .jbtn2{white-space:nowrap;}
     .jnote{background:#2a2111;border:1px solid #92600a;color:#fcd34d;border-radius:8px;
       padding:8px 10px;font-size:12px;margin-bottom:8px;}
     .jcap{position:fixed;inset:0;z-index:2147483646;cursor:crosshair;background:rgba(0,0,0,.08);pointer-events:auto;}
@@ -445,6 +455,8 @@
     answering = false;
     currentRequestId = null;
     lastRaw = '';
+    conversation = [];
+    pendingTurn = null;
   }
 
   function discardDraft() { draft = null; }
@@ -516,6 +528,8 @@
   }
 
   function answerEls(body) {
+    const thread = el('div', 'jthread');
+    body.appendChild(thread);
     const ans = el('div', 'jans');
     ans.setAttribute('aria-live', 'polite');
     body.appendChild(ans);
@@ -536,7 +550,24 @@
     row.appendChild(stop);
     row.appendChild(copy);
     body.appendChild(row);
-    return { ans: ans, stop: stop, copy: copy };
+    const follow = el('div', 'jfollow');
+    follow.style.display = 'none';
+    const followInput = el('input', 'jinput', '');
+    followInput.placeholder = 'Tanya lanjut, Enter untuk kirim';
+    followInput.setAttribute('aria-label', 'Pertanyaan lanjutan');
+    const followBtn = el('button', 'jbtn2', 'Tanya lanjut');
+    const sendFollow = () => {
+      const q = followInput.value.trim();
+      if (!q) { toast('Isi pertanyaan lanjutan dulu.'); return; }
+      followInput.value = '';
+      startAsk({ question: q, action: 'custom', followUp: true });
+    };
+    followBtn.addEventListener('click', sendFollow);
+    followInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendFollow(); });
+    follow.appendChild(followInput);
+    follow.appendChild(followBtn);
+    body.appendChild(follow);
+    return { ans: ans, stop: stop, copy: copy, thread: thread, follow: follow, followInput: followInput };
   }
 
   /* ---- body teks ---- */
@@ -695,6 +726,37 @@
     body._jawab = a;
   }
 
+  const ACTION_LABEL = {
+    explain: 'Jelaskan', summarize: 'Ringkas', translate: 'Terjemahkan',
+    extract: 'Ekstrak Teks', answer: 'Jawab Soal', custom: 'Pertanyaan'
+  };
+
+  function renderThread(a) {
+    if (!a || !a.thread) return;
+    a.thread.innerHTML = conversation.map((turn) =>
+      '<div class="jturn"><b>' + (turn.role === 'user' ? 'Kamu' : 'Jawab') + ':</b> ' +
+      md(turn.display || turn.text) + '</div>'
+    ).join('');
+  }
+
+  function commitTurn(a) {
+    if (!pendingTurn) return;
+    conversation.push(pendingTurn);
+    if (lastRaw.trim()) {
+      conversation.push({ role: 'assistant', text: lastRaw.trim(), display: lastRaw.trim() });
+    }
+    pendingTurn = null;
+    renderThread(a);
+    if (a && a.follow) a.follow.style.display = lastRaw.trim() ? '' : 'none';
+  }
+
+  function historyForRequest() {
+    const turns = conversation.map((turn) => ({ role: turn.role, text: turn.text }));
+    if (turns.length <= 10) return turns;
+    /* jaga turn pertama (konteks snippet/gambar) + 8 turn terakhir */
+    return [turns[0]].concat(turns.slice(-8));
+  }
+
   /* ============ port client: requestId, stop, stale-guard ============ */
 
   function ensurePort() {
@@ -744,7 +806,9 @@
         /* simpan parsial sebagai parsial: jawaban tetap tampil + tombol salin */
         a.ans.after(err);
         a.copy.style.display = '';
+        commitTurn(a);
       } else {
+        pendingTurn = null;
         a.ans.innerHTML = '';
         a.ans.after(err);
       }
@@ -766,6 +830,7 @@
     } else {
       a.copy.style.display = '';
     }
+    commitTurn(a);
     expectDisconnect = true;
     try { port.disconnect(); } catch (e) {}
     port = null;
@@ -781,11 +846,35 @@
     const body = panel && panel.querySelector('.jbody');
     const a = body && body._jawab;
     if (!a) return;
+    const isFollowUp = !!opts.followUp && conversation.length > 0;
+    if (!isFollowUp) {
+      conversation = [];
+      renderThread(a);
+    }
+    const actionLabel = ACTION_LABEL[opts.action] || 'Pertanyaan';
+    const q = (opts.question || '').trim();
+    if (isFollowUp) {
+      pendingTurn = { role: 'user', text: q, display: q };
+    } else if (draft.kind === 'text') {
+      pendingTurn = {
+        role: 'user',
+        text: actionLabel + ' ' + (draft.isCode ? 'kode' : 'teks') + ' berikut dalam Bahasa Indonesia.\n\nKonten:\n"""\n' +
+          draft.text + '\n"""' + (q ? '\n\nPertanyaan: ' + q : ''),
+        display: actionLabel + (q ? ': ' + q : '')
+      };
+    } else {
+      pendingTurn = {
+        role: 'user',
+        text: actionLabel + ' gambar yang dilampirkan.' + (q ? ' Pertanyaan: ' + q : ''),
+        display: actionLabel + (q ? ': ' + q : '')
+      };
+    }
     answering = true;
     lastRaw = '';
     lastMeta = null;
     a.ans.innerHTML = '';
     a.copy.style.display = 'none';
+    if (a.follow) a.follow.style.display = 'none';
     const loading = el('div', 'jload', 'Memproses... (Gemini: respons penuh, tanpa streaming)');
     a.ans.after(loading);
     a.stop.style.display = '';
@@ -797,6 +886,7 @@
       requestId: requestId,
       question: opts.question || '',
       action: opts.action || 'explain',
+      history: isFollowUp ? historyForRequest() : [],
       draft: draft.kind === 'text'
         ? { kind: 'text', text: draft.text, isCode: draft.isCode, language: draft.language }
         : { kind: 'image', imageId: draft.imageId }
@@ -830,6 +920,7 @@
       const n = el('div', 'jnote', 'Dihentikan' + (reason ? ': ' + esc(reason) : '') + '.');
       a.ans.after(n);
       if (lastRaw.trim()) a.copy.style.display = '';
+      commitTurn(a);
     }
     expectDisconnect = true;
     try { if (port) port.disconnect(); } catch (e) {}
