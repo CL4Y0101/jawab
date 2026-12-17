@@ -152,4 +152,4 @@ node tests/run-tests.js
 
 ## Status dan lisensi
 
-Jawab saat ini masih versi personal dan lisensinya belum dibuka untuk publik. Untuk versi publik yang sudah open source dengan lisensi MIT, lihat [BacaAI](https://github.com/CL4Y0101/bacaai).
+Jawab dirilis dengan lisensi MIT. Lihat [LICENSE](LICENSE).

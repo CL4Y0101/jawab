@@ -152,4 +152,4 @@ node tests/run-tests.js
 
 ## Status and license
 
-Jawab is currently a personal version and is not yet licensed for public use. For the public open-source version under the MIT license, see [BacaAI](https://github.com/CL4Y0101/bacaai).
+Jawab is released under the MIT license. See [LICENSE](LICENSE).
