@@ -1,105 +1,153 @@
-# Jawab — AI Snippet Answer
+# Jawab: Asisten Baca Web
 
-Chrome Extension (Manifest V3, vanilla JS/HTML/CSS, tanpa build step) untuk:
+**Bahasa Indonesia** | [English](README.en.md)
 
-1. **Seleksi teks/kode** di halaman web mana pun → popup kecil → **Simpan / Salin / Tanya AI**.
-2. **Potret area** (tombol gunting draggable, klik ikon toolbar, atau `Alt+Shift+S`) → preview crop → **Simpan / Unduh / Proses AI** (Jelaskan, Ringkas, Terjemahkan, Ekstrak Teks, Jawab Soal, pertanyaan custom).
-3. **Library lokal** (`library.html`, shortcut `Alt+Shift+L`): daftar snippet teks/kode/gambar, search, filter, favorit, edit, hapus, salin, unduh, jalankan AI pada snippet tersimpan, export/import JSON.
+Jawab adalah Chrome Extension (Manifest V3, vanilla JS/HTML/CSS, tanpa build step) untuk membantu membaca konten web tanpa pindah tab. Seleksi teks atau potret area halaman, lalu minta Jawab menjelaskan, meringkas, menerjemahkan, atau mengekstrak teksnya. Snippet yang ingin dibaca lagi bisa disimpan ke library lokal.
 
-Tidak ada chat, tidak ada sidebar permanen, tidak ada akun, tidak ada telemetry. Setiap request AI independen.
+Awalnya Jawab dibuat untuk membaca dokumentasi teknis, artikel, materi belajar, dan pesan error saat ngoding, supaya tidak perlu bolak-balik copy-paste ke chatbot. Jawab dirancang sebagai asisten baca yang memberi penjelasan, bukan alat untuk mengerjakan ujian atau tugas yang dinilai.
 
-## Instalasi
+Tidak ada chat permanen, tidak ada sidebar permanen, tidak ada akun, dan tidak ada telemetry. Request AI hanya berjalan saat kamu menekan tombol proses.
 
-Langkah umum di semua OS: ekstrak ZIP ke **folder permanen** (jangan dihapus/dipindah setelahnya, extension membacanya dari situ), buka `chrome://extensions` (atau `brave://extensions`), aktifkan **Developer mode**, klik **Load unpacked**, pilih folder yang langsung berisi `manifest.json`. Setelah itu pin ikon Jawab ke toolbar (ikon puzzle → pin), buka **Extension options** untuk isi provider/API key, lalu **refresh tab** yang sudah terbuka sebelum extension dipasang (content script tidak masuk ke tab lama).
+Versi saat ini: **v0.3.7**.
 
-### Windows
+## Fitur
 
-1. Download `jawab.zip`. Klik kanan → **Extract All...**, atau via PowerShell:
-   `Expand-Archive $env:USERPROFILE\Downloads\jawab.zip -DestinationPath $env:USERPROFILE\Apps\jawab`
-2. Pastikan folder hasil ekstrak ada di lokasi permanen, mis. `%USERPROFILE%\Apps\jawab` (hindari folder Downloads bila sering dibersihkan, dan hindari folder yang tersinkron OneDrive bila bermasalah).
-3. Lanjut ke langkah umum di atas.
+- **Seleksi teks/kode**: jelaskan, ringkas, terjemahkan, simpan, atau salin tanpa meninggalkan halaman.
+- **Potret area**: ambil bagian halaman sebagai gambar, periksa pratinjaunya, lalu jelaskan, ringkas, terjemahkan, ekstrak teksnya, simpan, atau unduh.
+- **Pertanyaan custom**: tanyakan hal spesifik tentang teks atau gambar yang dipilih.
+- **Library lokal**: simpan snippet teks, kode, dan gambar. Ada pencarian, filter, favorit, edit, hapus, salin, unduh, proses AI ulang, serta export/import JSON.
+- **Bring your own key**: pakai API key resmi milikmu dari Google Gemini, OpenAI, atau Anthropic Claude. Endpoint Custom OpenAI-compatible juga didukung untuk penggunaan lanjutan.
+- **Lokal dan privat**: snippet tersimpan di browser. Teks atau gambar hanya dikirim ke provider pilihanmu saat kamu menekan tombol proses AI.
 
-### macOS
+## Tutorial penggunaan
 
-1. Download `jawab.zip`, klik dua kali untuk mengekstrak, atau via Terminal:
-   `unzip ~/Downloads/jawab.zip -d ~/Apps/jawab && mkdir -p ~/Apps`
-   (buat folder `~/Apps` dulu bila belum ada, lalu pindahkan hasil ekstrak ke sana sebagai lokasi permanen).
-2. Catatan keyboard Mac: tombol **Alt** pada shortcut = **Option** (jadi `Alt+Shift+S` = `Option+Shift+S`).
-3. Lanjut ke langkah umum di atas.
+### 1. Instal extension
 
-### Linux
+Jawab belum tersedia di Chrome Web Store, jadi instalasi saat ini memakai mode developer:
 
-1. Ekstrak via terminal:
-   `unzip ~/Downloads/jawab.zip -d ~/apps/jawab`
-   (atau klik kanan → Extract Here di file manager, lalu pindahkan ke `~/apps/jawab`).
-2. Lanjut ke langkah umum di atas.
+1. Unduh `jawab.zip` lalu ekstrak ke folder permanen, atau clone repository ini. Folder hasil ekstrak jangan dihapus atau dipindah setelah extension dipasang.
 
-### Update ke versi baru
+   ```bash
+   git clone https://github.com/CL4Y0101/bacaai.git
+   ```
 
-1. Ekstrak ZIP versi baru dan **timpa** folder lama (atau ekstrak ke folder baru).
-2. Di `chrome://extensions`, klik tombol **↻** (reload) pada kartu Jawab.
-3. Refresh tab yang sedang terbuka (F5).
+2. Buka `chrome://extensions` di Chrome atau `brave://extensions` di Brave.
+3. Aktifkan **Developer mode** di pojok kanan atas.
+4. Klik **Load unpacked**, lalu pilih folder yang langsung berisi `manifest.json`.
+5. Pin ikon Jawab ke toolbar lewat ikon puzzle.
+6. Refresh tab yang sudah terbuka sebelum extension dipasang, karena content script tidak masuk ke tab lama.
 
-### Troubleshooting
+Di macOS, tombol **Alt** pada shortcut adalah **Option**.
 
-- **Tombol gunting tidak muncul / `?` tidak muncul**: pastikan kartu Jawab menunjukkan versi terbaru, klik ↻, lalu F5 tab-nya. Cek juga tidak salah pilih folder (harus folder yang langsung berisi `manifest.json`, bukan folder pembungkusnya).
-- **"Izin screenshot belum aktif" saat klik gunting tapi bisa via toolbar**: buka `brave://extensions` (atau `chrome://extensions`) → **Details** pada kartu Jawab → **Site access** → pilih **On all sites**. Klik ikon toolbar memberi izin sementara ke tab aktif, sehingga cara itu selalu bisa.
-- **"Gambar tidak ditemukan" setelah potret**: pastikan memakai v0.3.2+.
-- Tidak jalan di halaman sistem (`chrome://`, `brave://`, Chrome Web Store), halaman `file://`, dan PDF viewer bawaan: pembatasan Chrome, tidak di-bypass.
+Untuk update ke versi baru, timpa folder lama dengan isi ZIP versi baru, klik tombol reload pada kartu Jawab di `chrome://extensions`, lalu refresh tab yang sedang terbuka.
 
-Catatan ikon: `manifest.json` mereferensikan `icons/*.png`. File PNG tidak ikut ter-push via GitHub API pada repo ini; ikon tersedia di dalam ZIP rilis.
+### 2. Hubungkan provider AI
 
-## Cara pakai
+1. Klik kanan ikon Jawab, lalu pilih **Options**. Cara lain: buka `chrome://extensions`, cari Jawab, lalu klik **Details** dan **Extension options**.
+2. Pilih provider. Provider bawaan Jawab adalah **Custom** dengan endpoint kosong, jadi bila kamu tidak punya endpoint sendiri, ganti ke Google Gemini, OpenAI, atau Anthropic Claude. Untuk mulai tanpa biaya, Google Gemini dari Google AI Studio biasanya paling gampang karena ada free tier.
+3. Isi API key milikmu. Model bawaan boleh dipakai dulu.
+4. Klik **Simpan**.
+5. Klik **Tes koneksi (teks)** untuk memastikan key dan model teks bekerja.
+6. Bila kamu ingin memakai potret area, klik juga **Tes vision (gambar)**. Tes teks yang berhasil belum membuktikan model bisa membaca gambar.
 
-- **Teks/kode**: seleksi teks (mouse atau keyboard) → tombol `?` muncul → popup menampilkan preview + tombol **Simpan**, **Salin**, dan **Tanya AI** (tidak ada request otomatis). Toggle **Teks/Kode** + bahasa bila perlu.
-- **Screenshot**: klik tombol gunting ✂ (bisa digeser; posisi tersimpan), atau klik ikon Jawab di toolbar, atau tekan `Alt+Shift+S`. Seret area → preview crop → pilih **Simpan** (ke Library), **Unduh** (JPG), atau preset AI. **ESC** membatalkan.
-- **Library**: buka lewat `Alt+Shift+L` atau link di halaman Pengaturan. Semua operasi (simpan, cari, edit, salin, unduh) bekerja **offline** tanpa API key. Hanya tombol **AI** yang memakai provider.
+Tes koneksi memakai API sungguhan, jadi bisa memakai kuota atau biaya provider.
 
-## Provider
+### 3. Jelaskan teks yang diseleksi
 
-Empat provider: **Custom** (endpoint OpenAI-compatible milikmu, mis. 9Router), **OpenAI**, **Anthropic**, **Gemini**. Yang dipakai adalah API key resmi atau endpoint milikmu sendiri.
+1. Buka artikel, dokumentasi, atau halaman lain yang ingin dibaca.
+2. Seleksi teks atau kode yang membingungkan.
+3. Klik tombol **?** yang muncul di dekat seleksi.
+4. Pilih **Jelaskan**, **Ringkas**, atau **Terjemahkan**. Kamu juga bisa menulis pertanyaan sendiri, misalnya "jelaskan dengan contoh sederhana" atau "bagian mana yang paling penting".
+5. Baca hasilnya di panel kecil. Hasil bisa disalin bila perlu.
 
-Catatan jujur:
+Untuk kode, gunakan mode kode dan isi bahasanya bila Jawab belum mengenalinya, misalnya `js`, `python`, atau `php`.
 
-- Tidak ada "login dengan akun ChatGPT/Claude/Gemini" untuk extension pihak ketiga. Extension yang mengklaim itu memakai API internal tidak resmi (melanggar ToS, akun bisa kena suspend).
-- **Gemini tidak streaming**: jawabannya datang sekaligus sebagai respons penuh. OpenAI/Anthropic/Custom streaming.
-- **Mode screenshot butuh model vision.** Tes koneksi (teks) yang berhasil bukan bukti model bisa membaca gambar — pakai **Tes vision** di halaman Pengaturan.
-- Model default (bisa diedit): OpenAI `gpt-4o-mini`, Anthropic `claude-sonnet-5`, Gemini `gemini-2.5-flash` (diverifikasi 2026-10-12; preset lama `claude-3-5-sonnet-20241022` dan `gemini-2.0-flash` sudah pensiun di API resmi).
-- Tes koneksi memakai API sungguhan (bisa kena biaya/kuota).
+### 4. Potret area halaman
 
-## Permission — kenapa butuh ini
+Fitur ini berguna untuk diagram, tabel, pesan error, slide, atau bagian halaman yang tidak bisa diseleksi sebagai teks.
 
-| Permission | Untuk apa |
-|---|---|
-| `storage` | Pengaturan provider + posisi tombol (kecil). Dibatasi ke `TRUSTED_CONTEXTS`: content script tidak bisa baca/tulis langsung. |
-| `activeTab` | Screenshot tab aktif + injeksi darurat content script saat diklik dari toolbar. |
-| `scripting` | Injeksi content script bila tab dibuka sebelum extension dipasang (saat ikon diklik). |
-| `downloads` | Mengunduh crop gambar / backup JSON. |
-| Host `api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com` | Request API resmi masing-masing provider. |
-| Optional host `<all_urls>` (diminta hanya saat Simpan/Tes custom) | Menjangkau endpoint custom milikmu. |
+1. Klik tombol gunting melayang, klik ikon Jawab di toolbar, atau tekan `Alt+Shift+S`.
+2. Seret kotak mengelilingi area yang ingin dibaca.
+3. Periksa pratinjau hasil potret. Bila salah area, batalkan dengan **ESC** dan ulangi.
+4. Pilih **Jelaskan**, **Ringkas**, **Terjemahkan**, atau **Ekstrak Teks**. Kamu juga bisa menulis pertanyaan custom tentang gambarnya.
+5. Pilih **Simpan** bila potretnya ingin masuk library, atau **Unduh** bila ingin menyimpannya sebagai file JPG.
 
-Tidak ada host permission `<all_urls>` permanen. Tombol gunting di halaman bukan pemberi grant `activeTab`; bila izin screenshot belum ada, extension menampilkan instruksi klik ikon toolbar / shortcut, bukan loading selamanya.
+Mode ini membutuhkan model yang mendukung input gambar (vision).
+
+### 5. Simpan dan baca lagi di Library
+
+1. Saat panel seleksi atau pratinjau potret terbuka, beri judul bila perlu, lalu klik **Simpan**.
+2. Buka Library dengan `Alt+Shift+L` atau tautan di halaman Pengaturan.
+3. Cari snippet berdasarkan kata kunci, filter berdasarkan jenisnya, atau tandai yang penting sebagai favorit.
+4. Snippet tersimpan bisa diedit, disalin, diunduh, dihapus, atau diproses lagi dengan AI.
+5. Gunakan export JSON untuk backup. Import JSON bisa dipakai untuk memindahkan library ke browser lain.
+
+Operasi simpan, cari, edit, salin, dan unduh bekerja offline tanpa API key. Hanya tombol proses AI yang memakai provider.
+
+### 6. Atur tampilan
+
+Buka Pengaturan bagian **Tampilan** bila kamu ingin mengubah cara Jawab muncul di halaman:
+
+- **Tombol gunting melayang** bisa digeser ke posisi yang nyaman, dan posisinya tersimpan.
+- **Opasitas tombol gunting dan panel** bisa diatur untuk kenyamanan visual.
+
+## Provider yang didukung
+
+- **Google Gemini**, API key dari Google AI Studio.
+- **OpenAI**, API key dari platform.openai.com.
+- **Anthropic Claude**, API key dari console.anthropic.com.
+- **Custom**, endpoint OpenAI-compatible milikmu sendiri untuk penggunaan lanjutan.
+
+Yang dipakai adalah API key resmi masing-masing provider atau endpoint milikmu sendiri. Jawab tidak memakai login akun ChatGPT, Claude, atau Gemini, dan tidak memakai API internal tidak resmi.
+
+Gemini mengembalikan jawaban sekaligus. OpenAI, Anthropic, dan Custom mendukung streaming bila endpointnya mendukung.
+
+Model bawaan saat ini: OpenAI `gpt-4o-mini`, Anthropic `claude-sonnet-5`, dan Gemini `gemini-2.5-flash`. Nama model bisa diedit di Pengaturan.
+
+## Privasi dan permission
+
+- Snippet dan gambar tersimpan lokal di IndexedDB origin extension. Tidak ada cloud sync dari Jawab.
+- Teks atau potret gambar hanya dikirim ke provider yang kamu pilih saat kamu menekan tombol proses AI.
+- API key disimpan di `chrome.storage.local`. Ini bukan encrypted vault, jadi siapa pun yang memegang browser dan profilnya bisa membacanya. Jangan pasang Jawab dengan key pribadi di komputer bersama.
+- Permission `storage` dipakai untuk pengaturan dan preferensi tampilan, dibatasi ke konteks tepercaya extension.
+- Permission `activeTab` dan `scripting` dipakai untuk potret area dan injeksi content script saat extension diaktifkan dari toolbar.
+- Permission `downloads` dipakai untuk mengunduh potret gambar dan backup JSON.
+- Host permission permanen hanya untuk API resmi Anthropic, OpenAI, dan Google. Endpoint Custom meminta izin origin secara terpisah saat kamu menyimpan atau menguji pengaturannya.
+
+## Troubleshooting
+
+- **Tombol ? atau tombol gunting tidak muncul**: refresh tab-nya. Tab yang dibuka sebelum extension dipasang belum memiliki content script Jawab. Pastikan juga folder yang dipilih saat Load unpacked adalah folder yang langsung berisi `manifest.json`, bukan folder pembungkusnya.
+- **Izin screenshot belum aktif**: klik ikon Jawab di toolbar atau pakai `Alt+Shift+S`. Bila masih gagal, buka `chrome://extensions`, klik **Details** pada Jawab, lalu atur **Site access** ke **On all sites**.
+- **Tes koneksi gagal**: periksa API key, nama model, kuota provider, dan koneksi internet. Untuk endpoint Custom, periksa juga base URL dan izin originnya. Provider bawaan Custom memang kosong, jadi isi endpointnya atau ganti provider dulu.
+- **Potret area gagal diproses**: pastikan model yang dipilih mendukung vision, lalu jalankan **Tes vision (gambar)** di Pengaturan.
+- **Extension tidak jalan di halaman tertentu**: halaman sistem seperti `chrome://`, `brave://`, Chrome Web Store, halaman `file://`, dan PDF viewer bawaan memang dibatasi Chrome. Jawab tidak membypass batasan itu.
+- **Capture dibatalkan sendiri**: tab, scroll, zoom, atau ukuran viewport berubah saat memotret. Ulangi potret tanpa menggeser halaman.
 
 ## Batasan
 
-- Tidak jalan di halaman sistem (`chrome://`, `brave://`, Chrome Web Store), halaman `file://`, dan PDF viewer bawaan — pembatasan Chrome, tidak di-bypass.
-- Screenshot memakai koordinat CSS px yang dikonversi dari ukuran bitmap aktual (bukan asumsi DPR), divalidasi sebelum/sesudah capture. Bila tab, scroll, zoom, atau ukuran viewport berubah saat memotret, capture dibatalkan dengan pesan jelas.
-- API key disimpan di `chrome.storage.local` — **bukan encrypted vault**. Siapa pun yang memegang browser bisa membacanya.
-- Snippet dan gambar tersimpan di IndexedDB origin extension (bukan origin website). Tidak ada cloud sync.
+- Hasil AI bisa keliru. Periksa kembali penjelasan, ringkasan, dan terjemahan sebelum dipakai untuk keputusan penting.
+- Jawab membaca teks atau area yang kamu pilih. Jawab tidak membaca seluruh halaman secara otomatis.
+- API key dan biaya pemakaian adalah tanggung jawab pengguna.
 
-## Struktur
+## Pengembangan
 
-```
+```text
 manifest.json      Manifest V3
-background.js      Service worker: provider, streaming SSE, capture/crop, pesan, validasi
-content.js         Seleksi, tombol gunting, overlay capture, popup (Shadow DOM)
-options.html/js    Pengaturan provider + tes koneksi/vision
-library.html/js    Library snippet lokal + export/import
-storage.js         Lapisan IndexedDB (dipakai background & library)
+background.js      Service worker: provider, streaming, capture, validasi pesan
+content.js         Seleksi teks, potret area, panel popup
+options.html/js    Pengaturan provider dan tampilan
+library.html/js    Library snippet lokal dan export/import
+storage.js         Lapisan IndexedDB
 defaults.js        Default nonrahasia bersama
-tests/             Regression test Node (mock, tanpa API asli)
+tests/             Regression test Node dengan mock, tanpa API asli
 ```
 
-## Lisensi
+Jalankan test:
 
-Pribadi / internal. Lihat repo untuk detail.
+```bash
+node tests/run-tests.js
+```
+
+## Status dan lisensi
+
+Jawab saat ini masih versi personal dan lisensinya belum dibuka untuk publik. Untuk versi publik yang sudah open source dengan lisensi MIT, lihat [BacaAI](https://github.com/CL4Y0101/bacaai).
